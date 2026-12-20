@@ -54,16 +54,16 @@ async function getChannels(env) {
 
 function publishKeyboard(chatId, messageId, channels) {
   const rows = channels.map(({ index }) => [{
-    text: `📌 لینکدونی ${index}`,
+    text: `📌 ثبت در لینکدونی ${index}`,
     callback_data: `publish:${index}:${chatId}:${messageId}`,
   }]);
-  if (channels.length > 1) {
+  if (channels.some((x) => x.index === 1) && channels.some((x) => x.index === 2)) {
     rows.push([{
-      text: "🚀 ثبت در همه لینکدونی‌ها",
-      callback_data: `publish:all:${chatId}:${messageId}`,
+      text: "🚀 ثبت در هر دو لینکدونی",
+      callback_data: `publish:both:${chatId}:${messageId}`,
     }]);
   }
-  rows.push([{ text: "❌ لغو", callback_data: `reject:${chatId}:${messageId}` }]);
+  rows.push([{ text: "❌ لغو انتشار", callback_data: `reject:${chatId}:${messageId}` }]);
   return { inline_keyboard: rows };
 }
 
@@ -213,7 +213,7 @@ async function handleCallback(env, query) {
     return;
   }
 
-  const publishMatch = data.match(/^publish:(all|[1-5]):(\-?\d+):(\d+)$/);
+  const publishMatch = data.match(/^publish:(both|[1-5]):(\-?\d+):(\d+)$/);
   const legacyMatch = data.match(/^approve:(\-?\d+):(\d+)$/);
   if (!publishMatch && !legacyMatch) {
     await answerCallback(env, query.id, "این دکمه معتبر نیست.");
@@ -224,17 +224,20 @@ async function handleCallback(env, query) {
   const sourceMessage = publishMatch ? publishMatch[3] : legacyMatch[2];
   const configured = await getChannels(env);
   const selected = publishMatch
-    ? (publishMatch[1] === "all" ? configured : configured.filter((x) => x.index === Number(publishMatch[1])))
+    ? (publishMatch[1] === "both"
+      ? configured.filter((x) => x.index === 1 || x.index === 2)
+      : configured.filter((x) => x.index === Number(publishMatch[1])))
     : configured.filter((x) => x.index === 1);
+  const uniqueSelected = [...new Map(selected.map((x) => [x.channel, x])).values()];
 
-  if (!selected.length) {
+  if (!uniqueSelected.length || (publishMatch?.[1] === "both" && uniqueSelected.length !== 2)) {
     await answerCallback(env, query.id, "لینکدونی مقصد تنظیم نشده است.");
     return;
   }
 
   const linkKeyboard = groupLinkKeyboard(query.message);
   let published = 0;
-  for (const destination of selected) {
+  for (const destination of uniqueSelected) {
     try {
       await copyMessageWithLinkButtons(env, {
         chat_id: destination.channel,
@@ -246,10 +249,10 @@ async function handleCallback(env, query) {
       console.error("Publish failed for destination", destination.index, error);
     }
   }
-  await answerCallback(env, query.id, published === selected.length
+  await answerCallback(env, query.id, published === uniqueSelected.length
     ? "✅ انتشار با موفقیت انجام شد."
-    : `⚠️ در ${published} مقصد از ${selected.length} مقصد منتشر شد.`);
-  try { await sendText(env, sourceChat, `نتیجه انتشار: ${published} از ${selected.length} لینکدونی.`); } catch {}
+    : `⚠️ در ${published} مقصد از ${uniqueSelected.length} مقصد منتشر شد.`);
+  try { await sendText(env, sourceChat, `نتیجه انتشار: ${published} از ${uniqueSelected.length} لینکدونی.`); } catch {}
   try { await tg(env, "editMessageReplyMarkup", { chat_id: query.message.chat.id, message_id: query.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch {}
 }
 
