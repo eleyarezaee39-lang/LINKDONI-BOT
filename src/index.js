@@ -67,7 +67,14 @@ function panelKeyboard() {
   };
 }
 
-async function answerCallback(env, callbackId, text) {
+
+function groupLinkKeyboard(message) {
+  const content = [message?.text, message?.caption].filter(Boolean).join("\n");
+  const match = content.match(/https?:\\/\\/(?:t\\.me|telegram\\.me)\\/(?:\\+[A-Za-z0-9_-]+|joinchat\\/[A-Za-z0-9_-]+|[A-Za-z0-9_]{5,})(?:\\?[^\\s]*)?/i);
+  if (!match) return undefined;
+  return { inline_keyboard: [[{ text: "🔵 ورود به گروه", url: match[0] }]] };
+}
+\nasync function answerCallback(env, callbackId, text) {
   return tg(env, "answerCallbackQuery", { callback_query_id: callbackId, text });
 }
 
@@ -120,10 +127,12 @@ async function handleCallback(env, query) {
     return;
   }
 
+  const linkKeyboard = groupLinkKeyboard(query.message);
   await tg(env, "copyMessage", {
     chat_id: channel,
     from_chat_id: sourceChat,
     message_id: Number(sourceMessage),
+    ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
   });
   await answerCallback(env, query.id, "✅ پست در کانال منتشر شد.");
   try { await sendText(env, sourceChat, "✅ پیشنهادت تأیید و منتشر شد."); } catch {}
@@ -192,7 +201,13 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "⚠️ ابتدا کانال مقصد را تنظیم کن:\n/setchannel @ChannelUsername");
       return;
     }
-    await tg(env, "copyMessage", { chat_id: channel, from_chat_id: chatId, message_id: message.message_id });
+    const linkKeyboard = groupLinkKeyboard(message);
+    await tg(env, "copyMessage", {
+      chat_id: channel,
+      from_chat_id: chatId,
+      message_id: message.message_id,
+      ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
+    });
     await sendText(env, chatId, "✅ با موفقیت در لینکدونی منتشر شد.");
     return;
   }
