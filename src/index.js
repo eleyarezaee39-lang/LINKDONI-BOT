@@ -243,6 +243,17 @@ async function answerCallback(env, callbackId, text) {
   return tg(env, "answerCallbackQuery", { callback_query_id: callbackId, text });
 }
 
+async function editPanelMessage(env, query, text, keyboard = panelKeyboard()) {
+  if (!query.message) throw new Error("Panel message is unavailable");
+  return tg(env, "editMessageText", {
+    chat_id: query.message.chat.id,
+    message_id: query.message.message_id,
+    text,
+    reply_markup: keyboard,
+    disable_web_page_preview: true,
+  });
+}
+
 async function handleCallback(env, query) {
   const id = query.from.id;
   if (!isAdmin(id, env)) {
@@ -253,8 +264,8 @@ async function handleCallback(env, query) {
   const data = query.data || "";
   if (data === "help") {
     await answerCallback(env, query.id, "راهنمای کامل ارسال شد.");
-    await sendText(env, id, adminHelpText(), {
-      reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] }
+    await editPanelMessage(env, query, adminHelpText(), {
+      inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]]
     });
     return;
   }
@@ -263,14 +274,14 @@ async function handleCallback(env, query) {
     const current = (await env.LINKDONI_KV.get("link_button_style")) || "primary";
     const labels = { primary: "آبی", success: "سبز", danger: "قرمز" };
     await answerCallback(env, query.id, "انتخاب رنگ دکمه‌ها");
-    await sendText(env, id,
-      `🎨 تنظیم رنگ دکمه‌های لینک\n\nرنگ فعلی: ${labels[current] || "آبی"}\n\nرنگ دلخواهت رو انتخاب کن:`,
-      { reply_markup: { inline_keyboard: [
+    await editPanelMessage(env, query,
+      `🎨 تنظیم رنگ دکمه‌های لینک\n\nرنگ فعلی: ${labels[current] || "آبی"}\n\nرنگ موردنظرت را انتخاب کن:`,
+      { inline_keyboard: [
         [{ text: "🔵 آبی", callback_data: "setstyle:primary" }],
         [{ text: "🟢 سبز", callback_data: "setstyle:success" }],
         [{ text: "🔴 قرمز", callback_data: "setstyle:danger" }],
         [{ text: "↩️ بازگشت به پنل", callback_data: "panel" }],
-      ] } }
+      ] }
     );
     return;
   }
@@ -281,16 +292,19 @@ async function handleCallback(env, query) {
     await env.LINKDONI_KV.put("link_button_style", style);
     const labels = { primary: "آبی", success: "سبز", danger: "قرمز" };
     await answerCallback(env, query.id, `رنگ ${labels[style]} ذخیره شد.`);
-    await sendText(env, id,
-      `✅ رنگ دکمه‌های لینک روی ${labels[style]} تنظیم شد.\nاز این به بعد لینک‌های پست‌های جدید با همین رنگ نمایش داده می‌شوند.`,
-      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } }
+    await editPanelMessage(env, query,
+      `✅ رنگ دکمه‌های لینک روی ${labels[style]} تنظیم شد.\nاین رنگ برای لینک‌های پست‌های جدید استفاده می‌شود.`,
+      { inline_keyboard: [
+        [{ text: "🎨 انتخاب رنگ دیگر", callback_data: "linkstyle" }],
+        [{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]
+      ] }
     );
     return;
   }
 
   if (data === "panel") {
     await answerCallback(env, query.id, "پنل اصلی");
-    await sendText(env, id, "⚙️ پنل مدیریت لینکدونی\n\nاز دکمه‌های زیر برای مدیریت ربات استفاده کن.", { reply_markup: panelKeyboard() });
+    await editPanelMessage(env, query, "✨ مرکز فرماندهی لینکدونی\n\nاز این پنل برای کنترل مقصدها، کاربران، ظاهر دکمه‌ها و وضعیت ربات استفاده کن.\nبرای دیدن آموزش کامل، «راهنمای کامل ربات» را بزن.");
     return;
   }
 
@@ -302,10 +316,10 @@ async function handleCallback(env, query) {
       return `${i + 1}. ${found ? found.channel : "تنظیم نشده"}`;
     });
     await answerCallback(env, query.id, "گزارش آماده شد.");
-    await sendText(env, id,
+    await editPanelMessage(env, query,
       "📊 گزارش وضعیت ربات\n\n🗂 لینکدونی‌ها:\n" + channelLines.join("\n") +
       `\n\n👑 تعداد مدیران: ${adminIds(env).length}\n👥 کاربران مجاز: ${listed.keys.length}`,
-      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } }
+      { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] }
     );
     return;
   }
@@ -317,10 +331,10 @@ async function handleCallback(env, query) {
       return `${i + 1}. ${found ? found.channel : "تنظیم نشده"}`;
     });
     await answerCallback(env, query.id, "بخش لینکدونی‌ها");
-    await sendText(env, id,
+    await editPanelMessage(env, query,
       "🗂 مدیریت لینکدونی‌ها\n\n" + lines.join("\n") +
       "\n\nبرای تنظیم یا تغییر مقصد از دستورهای زیر استفاده کن:\n/setchannel 1 @Channel\n/setchannel 2 @Channel\n/setchannel 3 @Channel\n/setchannel 4 @Channel\n/setchannel 5 @Channel\n\nنکته: ربات باید در هر کانال ادمین و دارای اجازه ارسال پیام باشد.",
-      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } }
+      { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] }
     );
     return;
   }
@@ -329,9 +343,9 @@ async function handleCallback(env, query) {
     const listed = await env.LINKDONI_KV.list({ prefix: "allowed:", limit: 1000 });
     const ids = listed.keys.map((x) => x.name.slice(8));
     await answerCallback(env, query.id, "فهرست کاربران");
-    await sendText(env, id,
+    await editPanelMessage(env, query,
       ids.length ? "👥 کاربران مجاز:\n\n" + ids.join("\n") : "👥 هنوز کاربری مجاز نشده است.",
-      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } }
+      { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] }
     );
     return;
   }
