@@ -85,13 +85,78 @@ async function notifyAdmins(env, text, extra = {}) {
 function panelKeyboard() {
   return {
     inline_keyboard: [
-      [{ text: "📊 گزارش وضعیت ربات", callback_data: "status" }],
-      [{ text: "🗂 مدیریت لینکدونی‌ها", callback_data: "channels" }],
-      [{ text: "🎨 انتخاب رنگ دکمه‌های لینک", callback_data: "linkstyle" }],
-      [{ text: "👥 کاربران مجاز", callback_data: "users" }],
-      [{ text: "📌 راهنمای ربات", callback_data: "help" }],
+      [
+        { text: "📊 وضعیت ربات", callback_data: "status" },
+        { text: "🗂 لینکدونی‌ها", callback_data: "channels" },
+      ],
+      [
+        { text: "🎨 رنگ دکمه‌ها", callback_data: "linkstyle" },
+        { text: "👥 کاربران مجاز", callback_data: "users" },
+      ],
+      [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
     ],
   };
+}
+
+function adminHelpText() {
+  return [
+    "📚 راهنمای کامل مدیریت ربات",
+    "",
+    "⚙️ دستورات اصلی",
+    "/panel — باز کردن پنل مدیریت",
+    "/help — نمایش همین راهنما",
+    "/status — مشاهده وضعیت و تنظیمات ربات",
+    "/channels — مشاهده لینکدونی‌های تنظیم‌شده",
+    "",
+    "🗂 تنظیم لینکدونی‌ها",
+    "/setchannel 1 @ChannelUsername",
+    "/setchannel 2 @ChannelUsername",
+    "/setchannel 3 @ChannelUsername",
+    "/setchannel 4 @ChannelUsername",
+    "/setchannel 5 @ChannelUsername",
+    "",
+    "برای تغییر مقصد، همان دستور را با نام کانال جدید تکرار کن. ربات باید در کانال ادمین و دارای اجازه ارسال پیام باشد. برای کانال خصوصی می‌توانی شناسه عددی کانال را وارد کنی.",
+    "",
+    "👥 مدیریت کاربران",
+    "/allow 123456789 — دادن اجازه ارسال پیشنهاد به کاربر",
+    "/deny 123456789 — لغو دسترسی کاربر",
+    "/users — نمایش فهرست کاربران مجاز",
+    "/myid — نمایش شناسه عددی خودت",
+    "",
+    "🎨 تنظیم ظاهر دکمه‌ها",
+    "از پنل مدیریت وارد «رنگ دکمه‌ها» شو و یکی از رنگ‌های آبی، سبز یا قرمز را انتخاب کن. این رنگ برای دکمه‌های لینک پست‌های بعدی استفاده می‌شود.",
+    "",
+    "🚀 روش انتشار پست",
+    "1) متن، عکس، ویدئو یا محتوای موردنظر را برای ربات بفرست.",
+    "2) ربات یک پیش‌نمایش همراه دکمه‌های تأیید می‌سازد.",
+    "3) مقصد موردنظر را انتخاب کن: لینکدونی مشخص یا «ثبت در هر دو لینکدونی».",
+    "4) برای منصرف‌شدن، «لغو انتشار» را بزن.",
+    "",
+    "🔗 دکمه‌های لینک",
+    "اگر پست شامل لینک باشد، ربات لینک‌ها را به دکمه تبدیل می‌کند. حداکثر ۱۰ لینک یکتا از هر پست استخراج می‌شود.",
+    "",
+    "🔒 نکات مهم",
+    "• انتشار فقط با فشردن دکمه تأیید انجام می‌شود.",
+    "• برای ثبت در هر دو، لینکدونی شماره ۱ و ۲ باید تنظیم شده باشند.",
+    "• اگر انتشار ناموفق بود، دسترسی ربات و مجوز ارسال در کانال را بررسی کن.",
+    "• شناسه عددی کاربران را بدون @ وارد کن."
+  ].join("\n");
+}
+
+function userHelpText() {
+  return [
+    "📚 راهنمای استفاده از ربات",
+    "",
+    "اگر دسترسی داشته باشی، می‌توانی متن، عکس، ویدئو یا محتوای پیشنهادی را برای ربات بفرستی.",
+    "پیشنهادت برای بررسی به مدیران ارسال می‌شود و فقط مدیر می‌تواند آن را تأیید و در لینکدونی منتشر کند.",
+    "",
+    "برای دریافت دسترسی یا پیگیری پیشنهادت با یکی از مدیران ربات تماس بگیر.",
+    "",
+    "دستورها:",
+    "/start — شروع کار با ربات",
+    "/help — نمایش راهنما",
+    "/myid — نمایش شناسه عددی خودت"
+  ].join("\n");
 }
 
 
@@ -187,10 +252,10 @@ async function handleCallback(env, query) {
 
   const data = query.data || "";
   if (data === "help") {
-    await answerCallback(env, query.id, "راهنما برایت ارسال شد.");
-    await sendText(env, id,
-      "📌 راهنمای مدیریت\n\n/setchannel @Channel — تعیین کانال مقصد\n/allow 123456 — مجازکردن کاربر\n/deny 123456 — حذف دسترسی کاربر\n/users — نمایش کاربران مجاز\n\nهر پیام یا عکسی که به ربات بفرستی، در کانال مقصد منتشر می‌شود."
-    );
+    await answerCallback(env, query.id, "راهنمای کامل ارسال شد.");
+    await sendText(env, id, adminHelpText(), {
+      reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] }
+    });
     return;
   }
 
@@ -353,10 +418,28 @@ async function handleMessage(env, message) {
     return;
   }
 
-  if (text.startsWith("/help")) {
-    await sendText(env, chatId, admin
-      ? "📌 راهنمای مدیر\n\n/panel — بازکردن پنل مدیریت\n/setchannel 1 @Channel تا /setchannel 5 @Channel — تنظیم مقصدها\n/channels — نمایش مقصدها\n/allow شناسه — مجازکردن کاربر\n/deny شناسه — لغو دسترسی\n/users — نمایش کاربران مجاز\n\nهمه پست‌ها ابتدا برای تأیید ارسال می‌شوند و فقط پس از انتخاب مقصد منتشر خواهند شد."
-      : "محتوای پیشنهادی‌ات را بفرست تا برای مدیران ارسال شود.");
+  if (text === "/help" || text.startsWith("/help@")) {
+    await sendText(env, chatId, admin ? adminHelpText() : userHelpText());
+    return;
+  }
+
+  if (text === "/myid" || text.startsWith("/myid@")) {
+    await sendText(env, chatId, `🪪 شناسه عددی تلگرام تو:\n\n${userId}`);
+    return;
+  }
+
+  if (admin && (text === "/status" || text.startsWith("/status@"))) {
+    const channels = await getChannels(env);
+    const listed = await env.LINKDONI_KV.list({ prefix: "allowed:", limit: 1000 });
+    const channelLines = Array.from({ length: 5 }, (_, i) => {
+      const found = channels.find((x) => x.index === i + 1);
+      return `${i + 1}. ${found ? found.channel : "تنظیم نشده"}`;
+    });
+    await sendText(env, chatId,
+      "📊 وضعیت ربات\\n\\n🟢 ربات در حال اجراست\\n\\n🗂 مقصدها:\\n" + channelLines.join("\\n") +
+      `\\n\\n👑 مدیران: ${adminIds(env).length}\\n👥 کاربران مجاز: ${listed.keys.length}`,
+      { reply_markup: { inline_keyboard: [[{ text: "⚙️ بازگشت به پنل", callback_data: "panel" }]] } }
+    );
     return;
   }
 
