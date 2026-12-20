@@ -85,13 +85,13 @@ function groupLinkKeyboard(message) {
       }
     }
 
-    const matches = content.match(/https?:\\/\\/[^\\s<>"']+|www\\.[^\\s<>"']+/gi) || [];
+    const matches = content.match(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi) || [];
     links.push(...matches);
   }
 
   const uniqueLinks = [...new Set(links.map((value) => {
-    const cleaned = value.replace(/[.,!?;:،؛)\\]}]+$/g, "");
-    return /^www\\./i.test(cleaned) ? "https://" + cleaned : cleaned;
+    const cleaned = value.replace(/[.,!?;:،؛)\]}]+$/g, "");
+    return /^www\./i.test(cleaned) ? "https://" + cleaned : cleaned;
   }).filter((value) => {
     try {
       const parsed = new URL(value);
@@ -105,7 +105,7 @@ function groupLinkKeyboard(message) {
 
   return {
     inline_keyboard: uniqueLinks.map((url) => [{
-      text: /^https?:\\/\\/(?:t\\.me|telegram\\.me)\\//i.test(url)
+      text: /^https?:\/\/(?:t\.me|telegram\.me)\//i.test(url)
         ? "ورود به گروه"
         : "ورود به لینک",
       style: "primary",
