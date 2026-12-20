@@ -82,6 +82,14 @@ async function notifyAdmins(env, text, extra = {}) {
   }
 }
 
+function mainMenuKeyboard() {
+  return {
+    keyboard: [[{ text: "🚀 استارت" }, { text: "📚 راهنما" }]],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
 function panelKeyboard() {
   return {
     inline_keyboard: [
@@ -416,13 +424,14 @@ async function handleMessage(env, message) {
   const text = (message.text || "").trim();
   const admin = isAdmin(userId, env);
 
-  if (text.startsWith("/start")) {
+  if (text.startsWith("/start") || text === "🚀 استارت") {
     if (admin) {
-      await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\n\nسلام مدیر عزیز 👋\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard() });
+      await sendText(env, chatId, "⚙️ سلام مدیر عزیز 👋\\nاز دکمه‌های پایین برای دسترسی سریع به استارت و راهنما استفاده کن.", { reply_markup: mainMenuKeyboard() });
+      await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard() });
     } else if (await isAllowed(env, userId)) {
-      await sendText(env, chatId, "سلام! 🌟\nپیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.");
+      await sendText(env, chatId, "سلام! 🌟\\nپیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
     } else {
-      await sendText(env, chatId, "سلام! در حال حاضر اجازه استفاده از این ربات را نداری.");
+      await sendText(env, chatId, "سلام! در حال حاضر اجازه استفاده از این ربات را نداری.\\nبرای مشاهده راهنما از دکمه پایین استفاده کن.", { reply_markup: mainMenuKeyboard() });
     }
     return;
   }
@@ -432,8 +441,8 @@ async function handleMessage(env, message) {
     return;
   }
 
-  if (text === "/help" || text.startsWith("/help@")) {
-    await sendText(env, chatId, admin ? adminHelpText() : userHelpText());
+  if (text === "/help" || text.startsWith("/help@") || text === "📚 راهنما") {
+    await sendText(env, chatId, admin ? adminHelpText() : userHelpText(), { reply_markup: mainMenuKeyboard() });
     return;
   }
 
