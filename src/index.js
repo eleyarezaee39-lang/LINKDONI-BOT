@@ -79,8 +79,7 @@ function groupLinkKeyboard(message) {
     value && /^https?:\/\/(?:t\.me|telegram\.me)\//i.test(value)
   );
   if (!url) return undefined;
-  const markers = ["🔵", "🟢", "🟣", "🟠", "🔴", "🟡"];
-  const marker = markers[Math.floor(Math.random() * markers.length)];
+  const marker = "🟡";
   return { inline_keyboard: [[{ text: marker + " ورود به گروه", url }]] };
 }
 
