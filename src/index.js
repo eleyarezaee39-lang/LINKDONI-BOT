@@ -89,12 +89,14 @@ async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeybo
       message_id: copied.message_id,
       text: removeVisibleUrls(sourceMessage.text) || " ",
       disable_web_page_preview: true,
+      reply_markup: linkKeyboard,
     });
   } else if (linkKeyboard && sourceMessage?.caption) {
     await tg(env, "editMessageCaption", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
       caption: removeVisibleUrls(sourceMessage.caption) || " ",
+      reply_markup: linkKeyboard,
     });
   }
   return copied;
