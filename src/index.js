@@ -69,6 +69,37 @@ function panelKeyboard() {
 
 
 
+function removeVisibleUrls(value) {
+  return (value || "")
+    .replace(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .trim();
+}
+
+async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeyboard) {
+  const copied = await tg(env, "copyMessage", {
+    ...payload,
+    ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
+  });
+
+  if (linkKeyboard && sourceMessage?.text) {
+    await tg(env, "editMessageText", {
+      chat_id: payload.chat_id,
+      message_id: copied.message_id,
+      text: removeVisibleUrls(sourceMessage.text) || " ",
+      disable_web_page_preview: true,
+    });
+  } else if (linkKeyboard && sourceMessage?.caption) {
+    await tg(env, "editMessageCaption", {
+      chat_id: payload.chat_id,
+      message_id: copied.message_id,
+      caption: removeVisibleUrls(sourceMessage.caption) || " ",
+    });
+  }
+  return copied;
+}
+
 function groupLinkKeyboard(message) {
   const sources = [
     [message?.text || "", message?.entities || []],
@@ -168,12 +199,11 @@ async function handleCallback(env, query) {
   }
 
   const linkKeyboard = groupLinkKeyboard(query.message);
-  await tg(env, "copyMessage", {
+  await copyMessageWithLinkButtons(env, {
     chat_id: channel,
     from_chat_id: sourceChat,
     message_id: Number(sourceMessage),
-    ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
-  });
+  }, query.message, linkKeyboard);
   await answerCallback(env, query.id, "✅ پست در کانال منتشر شد.");
   try { await sendText(env, sourceChat, "✅ پیشنهادت تأیید و منتشر شد."); } catch {}
   try { await tg(env, "editMessageReplyMarkup", { chat_id: query.message.chat.id, message_id: query.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch {}
@@ -242,12 +272,11 @@ async function handleMessage(env, message) {
       return;
     }
     const linkKeyboard = groupLinkKeyboard(message);
-    await tg(env, "copyMessage", {
+    await copyMessageWithLinkButtons(env, {
       chat_id: channel,
       from_chat_id: chatId,
       message_id: message.message_id,
-      ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
-    });
+    }, message, linkKeyboard);
     await sendText(env, chatId, "✅ با موفقیت در لینکدونی منتشر شد.");
     return;
   }
