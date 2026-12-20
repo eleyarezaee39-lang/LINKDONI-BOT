@@ -70,7 +70,7 @@ function panelKeyboard() {
 
 function groupLinkKeyboard(message) {
   const content = [message?.text, message?.caption].filter(Boolean).join("\n");
-  const match = content.match(/https?:\\/\\/(?:t\\.me|telegram\\.me)\\/(?:\\+[A-Za-z0-9_-]+|joinchat\\/[A-Za-z0-9_-]+|[A-Za-z0-9_]{5,})(?:\\?[^\\s]*)?/i);
+  const match = content.match(/https?:\/\/(?:t\.me|telegram\.me)\/(?:\+[A-Za-z0-9_-]+|joinchat\/[A-Za-z0-9_-]+|[A-Za-z0-9_]{5,})(?:\?[^\s]*)?/i);
   if (!match) return undefined;
   return { inline_keyboard: [[{ text: "🔵 ورود به گروه", url: match[0] }]] };
 }
@@ -226,8 +226,13 @@ async function handleMessage(env, message) {
   const who = [message.from.first_name, message.from.last_name].filter(Boolean).join(" ");
   for (const adminId of adminIds(env)) {
     try {
-      await sendText(env, adminId, `📥 پیشنهاد جدید\nفرستنده: ${who || "بدون نام"}\nشناسه: ${userId}`, { reply_markup: keyboard });
-      await tg(env, "copyMessage", { chat_id: adminId, from_chat_id: chatId, message_id: message.message_id });
+      await sendText(env, adminId, `📥 پیشنهاد جدید\nفرستنده: ${who || "بدون نام"}\nشناسه: ${userId}`);
+      await tg(env, "copyMessage", {
+        chat_id: adminId,
+        from_chat_id: chatId,
+        message_id: message.message_id,
+        reply_markup: keyboard,
+      });
     } catch (e) {
       console.error("Could not forward suggestion to admin", e);
     }
