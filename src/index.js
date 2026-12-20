@@ -229,7 +229,7 @@ async function handleMessage(env, message) {
 
   if (text.startsWith("/help")) {
     await sendText(env, chatId, admin
-      ? "دستورها:\n/setchannel @Channel\n/allow شناسه\n/deny شناسه\n/users\n\nارسال پیام یا عکس توسط مدیر = انتشار مستقیم. ارسال کاربران مجاز = ارسال برای تأیید مدیر."
+      ? "دستورها:\n/setchannel @Channel\n/allow شناسه\n/deny شناسه\n/users\n\nتمام پست‌ها، حتی پست مدیران، ابتدا برای تأیید ارسال می‌شوند و فقط با زدن دکمه تأیید در لینکدونی ثبت خواهند شد."
       : "محتوای پیشنهادی‌ات را بفرست تا برای مدیران ارسال شود.");
     return;
   }
@@ -271,13 +271,19 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "⚠️ ابتدا کانال مقصد را تنظیم کن:\n/setchannel @ChannelUsername");
       return;
     }
-    const linkKeyboard = groupLinkKeyboard(message);
-    await copyMessageWithLinkButtons(env, {
-      chat_id: channel,
+    const keyboard = {
+      inline_keyboard: [[
+        { text: "✅ تأیید و ثبت در لینکدونی", callback_data: `approve:${chatId}:${message.message_id}` },
+        { text: "❌ لغو", callback_data: `reject:${chatId}:${message.message_id}` },
+      ]],
+    };
+    await tg(env, "copyMessage", {
+      chat_id: chatId,
       from_chat_id: chatId,
       message_id: message.message_id,
-    }, message, linkKeyboard);
-    await sendText(env, chatId, "✅ با موفقیت در لینکدونی منتشر شد.");
+      reply_markup: keyboard,
+    });
+    await sendText(env, chatId, "📝 پیش‌نمایش پست آماده است. برای ثبت در لینکدونی، دکمه تأیید زیر پیش‌نمایش را بزن.");
     return;
   }
 
