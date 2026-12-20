@@ -35,12 +35,36 @@ async function sendText(env, chatId, text, extra = {}) {
   });
 }
 
-async function getChannel(env) {
-  return env.LINKDONI_KV.get("target_channel");
+async function getChannel(env, index = 1) {
+  return env.LINKDONI_KV.get(index === 1 ? "target_channel" : `target_channel:${index}`);
 }
 
-async function setChannel(env, channel) {
-  return env.LINKDONI_KV.put("target_channel", channel);
+async function setChannel(env, index, channel) {
+  return env.LINKDONI_KV.put(index === 1 ? "target_channel" : `target_channel:${index}`, channel);
+}
+
+async function getChannels(env) {
+  const channels = [];
+  for (let i = 1; i <= 5; i++) {
+    const channel = await getChannel(env, i);
+    if (channel) channels.push({ index: i, channel });
+  }
+  return channels;
+}
+
+function publishKeyboard(chatId, messageId, channels) {
+  const rows = channels.map(({ index }) => [{
+    text: `📌 لینکدونی ${index}`,
+    callback_data: `publish:${index}:${chatId}:${messageId}`,
+  }]);
+  if (channels.length > 1) {
+    rows.push([{
+      text: "🚀 ثبت در همه لینکدونی‌ها",
+      callback_data: `publish:all:${chatId}:${messageId}`,
+    }]);
+  }
+  rows.push([{ text: "❌ لغو", callback_data: `reject:${chatId}:${messageId}` }]);
+  return { inline_keyboard: rows };
 }
 
 async function isAllowed(env, id) {
@@ -170,7 +194,7 @@ async function handleCallback(env, query) {
   if (data === "status") {
     const channel = await getChannel(env);
     await answerCallback(env, query.id, channel ? "کانال مقصد تنظیم شده است." : "هنوز کانال مقصد تنظیم نشده است.");
-    await sendText(env, id, `📊 وضعیت ربات\nکانال مقصد: ${channel || "تنظیم نشده"}\nتعداد مدیران: ${adminIds(env).length}`);
+    await sendText(env, id, `📊 وضعیت ربات\nلینکدونی اول: ${channel || "تنظیم نشده"}\nتعداد مدیران: ${adminIds(env).length}`);
     return;
   }
 
@@ -180,34 +204,52 @@ async function handleCallback(env, query) {
     return;
   }
 
-  const match = data.match(/^(approve|reject):(\-?\d+):(\d+)$/);
-  if (!match) {
-    await answerCallback(env, query.id, "این دکمه معتبر نیست.");
-    return;
-  }
-
-  const [, action, sourceChat, sourceMessage] = match;
-  if (action === "reject") {
-    await answerCallback(env, query.id, "پیشنهاد رد شد.");
-    try { await sendText(env, sourceChat, "❌ پیشنهادت توسط مدیر رد شد."); } catch {}
+  const rejectMatch = data.match(/^reject:(\-?\d+):(\d+)$/);
+  if (rejectMatch) {
+    const [, sourceChat] = rejectMatch;
+    await answerCallback(env, query.id, "پیشنهاد لغو شد.");
+    try { await sendText(env, sourceChat, "❌ پیشنهاد توسط مدیر لغو شد."); } catch {}
     try { await tg(env, "editMessageReplyMarkup", { chat_id: query.message.chat.id, message_id: query.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch {}
     return;
   }
 
-  const channel = await getChannel(env);
-  if (!channel) {
-    await answerCallback(env, query.id, "اول کانال مقصد را با /setchannel تنظیم کن.");
+  const publishMatch = data.match(/^publish:(all|[1-5]):(\-?\d+):(\d+)$/);
+  const legacyMatch = data.match(/^approve:(\-?\d+):(\d+)$/);
+  if (!publishMatch && !legacyMatch) {
+    await answerCallback(env, query.id, "این دکمه معتبر نیست.");
+    return;
+  }
+
+  const sourceChat = publishMatch ? publishMatch[2] : legacyMatch[1];
+  const sourceMessage = publishMatch ? publishMatch[3] : legacyMatch[2];
+  const configured = await getChannels(env);
+  const selected = publishMatch
+    ? (publishMatch[1] === "all" ? configured : configured.filter((x) => x.index === Number(publishMatch[1])))
+    : configured.filter((x) => x.index === 1);
+
+  if (!selected.length) {
+    await answerCallback(env, query.id, "لینکدونی مقصد تنظیم نشده است.");
     return;
   }
 
   const linkKeyboard = groupLinkKeyboard(query.message);
-  await copyMessageWithLinkButtons(env, {
-    chat_id: channel,
-    from_chat_id: sourceChat,
-    message_id: Number(sourceMessage),
-  }, query.message, linkKeyboard);
-  await answerCallback(env, query.id, "✅ پست در کانال منتشر شد.");
-  try { await sendText(env, sourceChat, "✅ پیشنهادت تأیید و منتشر شد."); } catch {}
+  let published = 0;
+  for (const destination of selected) {
+    try {
+      await copyMessageWithLinkButtons(env, {
+        chat_id: destination.channel,
+        from_chat_id: sourceChat,
+        message_id: Number(sourceMessage),
+      }, query.message, linkKeyboard);
+      published++;
+    } catch (error) {
+      console.error("Publish failed for destination", destination.index, error);
+    }
+  }
+  await answerCallback(env, query.id, published === selected.length
+    ? "✅ انتشار با موفقیت انجام شد."
+    : `⚠️ در ${published} مقصد از ${selected.length} مقصد منتشر شد.`);
+  try { await sendText(env, sourceChat, `نتیجه انتشار: ${published} از ${selected.length} لینکدونی.`); } catch {}
   try { await tg(env, "editMessageReplyMarkup", { chat_id: query.message.chat.id, message_id: query.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch {}
 }
 
@@ -231,19 +273,29 @@ async function handleMessage(env, message) {
 
   if (text.startsWith("/help")) {
     await sendText(env, chatId, admin
-      ? "دستورها:\n/setchannel @Channel\n/allow شناسه\n/deny شناسه\n/users\n\nتمام پست‌ها، حتی پست مدیران، ابتدا برای تأیید ارسال می‌شوند و فقط با زدن دکمه تأیید در لینکدونی ثبت خواهند شد."
+      ? "دستورها:\n/setchannel 1 @Channel\n/setchannel 2 @Channel\n/channels\n/allow شناسه\n/deny شناسه\n/users\n\nتمام پست‌ها، حتی پست مدیران، ابتدا برای تأیید ارسال می‌شوند و فقط با زدن دکمه تأیید در لینکدونی ثبت خواهند شد."
       : "محتوای پیشنهادی‌ات را بفرست تا برای مدیران ارسال شود.");
     return;
   }
 
   if (admin && text.startsWith("/setchannel")) {
-    const channel = text.split(/\s+/)[1];
-    if (!channel || !/^(@[A-Za-z0-9_]{5,}|-100\d+)$/.test(channel)) {
-      await sendText(env, chatId, "فرمت درست: /setchannel @ChannelUsername\nیا شناسه عددی کانال.");
+    const parts = text.split(/\s+/);
+    const index = parts.length === 3 ? Number(parts[1]) : 1;
+    const channel = parts.length === 3 ? parts[2] : parts[1];
+    if (!Number.isInteger(index) || index < 1 || index > 5 || !channel || !/^(@[A-Za-z0-9_]{5,}|-100\d+)$/.test(channel)) {
+      await sendText(env, chatId, "فرمت درست:\n/setchannel 1 @Channel1\n/setchannel 2 @Channel2\n(شماره لینکدونی باید بین 1 تا 5 باشد.)");
       return;
     }
-    await setChannel(env, channel);
-    await sendText(env, chatId, `✅ کانال مقصد تنظیم شد: ${channel}\nمطمئن شو ربات در کانال ادمین است و اجازه ارسال پیام دارد.`);
+    await setChannel(env, index, channel);
+    await sendText(env, chatId, `✅ لینکدونی شماره ${index} تنظیم شد: ${channel}\nمطمئن شو ربات در این کانال ادمین است و اجازه ارسال پیام دارد.`);
+    return;
+  }
+
+  if (admin && text === "/channels") {
+    const channels = await getChannels(env);
+    await sendText(env, chatId, channels.length
+      ? "📚 لینکدونی‌های تنظیم‌شده:\n" + channels.map((x) => `${x.index}. ${x.channel}`).join("\n")
+      : "هنوز لینکدونی‌ای تنظیم نشده است.");
     return;
   }
 
@@ -273,12 +325,12 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "⚠️ ابتدا کانال مقصد را تنظیم کن:\n/setchannel @ChannelUsername");
       return;
     }
-    const keyboard = {
-      inline_keyboard: [[
-        { text: "✅ تأیید و ثبت در لینکدونی", callback_data: `approve:${chatId}:${message.message_id}` },
-        { text: "❌ لغو", callback_data: `reject:${chatId}:${message.message_id}` },
-      ]],
-    };
+    const channels = await getChannels(env);
+    if (!channels.length) {
+      await sendText(env, chatId, "⚠️ ابتدا حداقل یک لینکدونی تنظیم کن؛ مثال: /setchannel 1 @ChannelUsername");
+      return;
+    }
+    const keyboard = publishKeyboard(chatId, message.message_id, channels);
     await tg(env, "copyMessage", {
       chat_id: chatId,
       from_chat_id: chatId,
@@ -294,12 +346,12 @@ async function handleMessage(env, message) {
     return;
   }
 
-  const keyboard = {
-    inline_keyboard: [[
-      { text: "✅ تأیید و انتشار", callback_data: `approve:${chatId}:${message.message_id}` },
-      { text: "❌ رد پیشنهاد", callback_data: `reject:${chatId}:${message.message_id}` },
-    ]],
-  };
+  const channels = await getChannels(env);
+  if (!channels.length) {
+    await sendText(env, chatId, "⚠️ هنوز لینکدونی مقصد تنظیم نشده است.");
+    return;
+  }
+  const keyboard = publishKeyboard(chatId, message.message_id, channels);
   const who = [message.from.first_name, message.from.last_name].filter(Boolean).join(" ");
   for (const adminId of adminIds(env)) {
     try {
