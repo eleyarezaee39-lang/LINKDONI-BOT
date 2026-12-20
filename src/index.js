@@ -87,6 +87,7 @@ function panelKeyboard() {
     inline_keyboard: [
       [{ text: "📊 گزارش وضعیت ربات", callback_data: "status" }],
       [{ text: "🗂 مدیریت لینکدونی‌ها", callback_data: "channels" }],
+      [{ text: "🎨 انتخاب رنگ دکمه‌های لینک", callback_data: "linkstyle" }],
       [{ text: "👥 کاربران مجاز", callback_data: "users" }],
       [{ text: "📌 راهنمای ربات", callback_data: "help" }],
     ],
@@ -128,7 +129,7 @@ async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeybo
   return copied;
 }
 
-function groupLinkKeyboard(message) {
+function groupLinkKeyboard(message, buttonStyle = "primary") {
   const sources = [
     [message?.text || "", message?.entities || []],
     [message?.caption || "", message?.caption_entities || []],
@@ -167,7 +168,7 @@ function groupLinkKeyboard(message) {
       text: /^https?:\/\/(?:t\.me|telegram\.me)\//i.test(url)
         ? "ورود به گروه"
         : "ورود به لینک",
-      style: "primary",
+      style: buttonStyle,
       url,
     }]),
   };
@@ -189,6 +190,35 @@ async function handleCallback(env, query) {
     await answerCallback(env, query.id, "راهنما برایت ارسال شد.");
     await sendText(env, id,
       "📌 راهنمای مدیریت\n\n/setchannel @Channel — تعیین کانال مقصد\n/allow 123456 — مجازکردن کاربر\n/deny 123456 — حذف دسترسی کاربر\n/users — نمایش کاربران مجاز\n\nهر پیام یا عکسی که به ربات بفرستی، در کانال مقصد منتشر می‌شود."
+    );
+    return;
+  }
+
+  if (data === "linkstyle") {
+    const current = (await env.LINKDONI_KV.get("link_button_style")) || "primary";
+    const labels = { primary: "آبی", success: "سبز", danger: "قرمز" };
+    await answerCallback(env, query.id, "انتخاب رنگ دکمه‌ها");
+    await sendText(env, id,
+      `🎨 تنظیم رنگ دکمه‌های لینک\n\nرنگ فعلی: ${labels[current] || "آبی"}\n\nرنگ دلخواهت رو انتخاب کن:`,
+      { reply_markup: { inline_keyboard: [
+        [{ text: "🔵 آبی", callback_data: "setstyle:primary" }],
+        [{ text: "🟢 سبز", callback_data: "setstyle:success" }],
+        [{ text: "🔴 قرمز", callback_data: "setstyle:danger" }],
+        [{ text: "↩️ بازگشت به پنل", callback_data: "panel" }],
+      ] } }
+    );
+    return;
+  }
+
+  const styleMatch = data.match(/^setstyle:(primary|success|danger)$/);
+  if (styleMatch) {
+    const style = styleMatch[1];
+    await env.LINKDONI_KV.put("link_button_style", style);
+    const labels = { primary: "آبی", success: "سبز", danger: "قرمز" };
+    await answerCallback(env, query.id, `رنگ ${labels[style]} ذخیره شد.`);
+    await sendText(env, id,
+      `✅ رنگ دکمه‌های لینک روی ${labels[style]} تنظیم شد.\nاز این به بعد لینک‌های پست‌های جدید با همین رنگ نمایش داده می‌شوند.`,
+      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } }
     );
     return;
   }
@@ -278,7 +308,8 @@ async function handleCallback(env, query) {
     return;
   }
 
-  const linkKeyboard = groupLinkKeyboard(query.message);
+  const buttonStyle = (await env.LINKDONI_KV.get("link_button_style")) || "primary";
+  const linkKeyboard = groupLinkKeyboard(query.message, buttonStyle);
   let published = 0;
   for (const destination of uniqueSelected) {
     try {
