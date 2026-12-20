@@ -70,17 +70,47 @@ function panelKeyboard() {
 
 
 function groupLinkKeyboard(message) {
-  const content = [message?.text, message?.caption].filter(Boolean).join("\n");
-  const entityLinks = [...(message?.entities || []), ...(message?.caption_entities || [])]
-    .filter((entity) => entity.type === "text_link" && entity.url)
-    .map((entity) => entity.url);
-  const match = content.match(/https?:\/\/(?:t\.me|telegram\.me)\/(?:\+[A-Za-z0-9_-]+|joinchat\/[A-Za-z0-9_-]+|[A-Za-z0-9_]{5,})(?:\?[^\s]*)?/i);
-  const url = [match?.[0], ...entityLinks].find((value) =>
-    value && /^https?:\/\/(?:t\.me|telegram\.me)\//i.test(value)
-  );
-  if (!url) return undefined;
-  const marker = "🟡";
-  return { inline_keyboard: [[{ text: marker + " ورود به گروه", url }]] };
+  const sources = [
+    [message?.text || "", message?.entities || []],
+    [message?.caption || "", message?.caption_entities || []],
+  ];
+  const links = [];
+
+  for (const [content, entities] of sources) {
+    for (const entity of entities) {
+      if (entity.type === "text_link" && entity.url) {
+        links.push(entity.url);
+      } else if (entity.type === "url") {
+        links.push(content.slice(entity.offset, entity.offset + entity.length));
+      }
+    }
+
+    const matches = content.match(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi) || [];
+    links.push(...matches);
+  }
+
+  const uniqueLinks = [...new Set(links.map((value) => {
+    const cleaned = value.replace(/[.,!?;:،؛)\]}]+$/g, "");
+    return /^www\./i.test(cleaned) ? "https://" + cleaned : cleaned;
+  }).filter((value) => {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }))].slice(0, 10);
+
+  if (!uniqueLinks.length) return undefined;
+
+  return {
+    inline_keyboard: uniqueLinks.map((url) => [{
+      text: /^https?:\/\/(?:t\.me|telegram\.me)\//i.test(url)
+        ? "🟡 ورود به گروه"
+        : "🟡 ورود به لینک",
+      url,
+    }]),
+  };
 }
 
 async function answerCallback(env, callbackId, text) {
