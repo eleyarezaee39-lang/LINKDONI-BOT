@@ -85,8 +85,10 @@ async function notifyAdmins(env, text, extra = {}) {
 function panelKeyboard() {
   return {
     inline_keyboard: [
-      [{ text: "📌 راهنمای ربات", callback_data: "help" }, { text: "📊 وضعیت", callback_data: "status" }],
-      [{ text: "👥 راهنمای مدیریت کاربران", callback_data: "users_help" }],
+      [{ text: "📊 گزارش وضعیت ربات", callback_data: "status" }],
+      [{ text: "🗂 مدیریت لینکدونی‌ها", callback_data: "channels" }],
+      [{ text: "👥 کاربران مجاز", callback_data: "users" }],
+      [{ text: "📌 راهنمای ربات", callback_data: "help" }],
     ],
   };
 }
@@ -191,10 +193,51 @@ async function handleCallback(env, query) {
     return;
   }
 
+  if (data === "panel") {
+    await answerCallback(env, query.id, "پنل اصلی");
+    await sendText(env, id, "⚙️ پنل مدیریت لینکدونی\n\nاز دکمه‌های زیر برای مدیریت ربات استفاده کن.", { reply_markup: panelKeyboard() });
+    return;
+  }
+
   if (data === "status") {
-    const channel = await getChannel(env);
-    await answerCallback(env, query.id, channel ? "کانال مقصد تنظیم شده است." : "هنوز کانال مقصد تنظیم نشده است.");
-    await sendText(env, id, `📊 وضعیت ربات\nلینکدونی اول: ${channel || "تنظیم نشده"}\nتعداد مدیران: ${adminIds(env).length}`);
+    const channels = await getChannels(env);
+    const listed = await env.LINKDONI_KV.list({ prefix: "allowed:", limit: 1000 });
+    const channelLines = Array.from({ length: 5 }, (_, i) => {
+      const found = channels.find((x) => x.index === i + 1);
+      return `${i + 1}. ${found ? found.channel : "تنظیم نشده"}`;
+    });
+    await answerCallback(env, query.id, "گزارش آماده شد.");
+    await sendText(env, id,
+      "📊 گزارش وضعیت ربات\n\n🗂 لینکدونی‌ها:\n" + channelLines.join("\n") +
+      `\n\n👑 تعداد مدیران: ${adminIds(env).length}\n👥 کاربران مجاز: ${listed.keys.length}`,
+      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } }
+    );
+    return;
+  }
+
+  if (data === "channels") {
+    const channels = await getChannels(env);
+    const lines = Array.from({ length: 5 }, (_, i) => {
+      const found = channels.find((x) => x.index === i + 1);
+      return `${i + 1}. ${found ? found.channel : "تنظیم نشده"}`;
+    });
+    await answerCallback(env, query.id, "بخش لینکدونی‌ها");
+    await sendText(env, id,
+      "🗂 مدیریت لینکدونی‌ها\n\n" + lines.join("\n") +
+      "\n\nبرای تنظیم یا تغییر مقصد از دستورهای زیر استفاده کن:\n/setchannel 1 @Channel\n/setchannel 2 @Channel\n/setchannel 3 @Channel\n/setchannel 4 @Channel\n/setchannel 5 @Channel\n\nنکته: ربات باید در هر کانال ادمین و دارای اجازه ارسال پیام باشد.",
+      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } }
+    );
+    return;
+  }
+
+  if (data === "users") {
+    const listed = await env.LINKDONI_KV.list({ prefix: "allowed:", limit: 1000 });
+    const ids = listed.keys.map((x) => x.name.slice(8));
+    await answerCallback(env, query.id, "فهرست کاربران");
+    await sendText(env, id,
+      ids.length ? "👥 کاربران مجاز:\n\n" + ids.join("\n") : "👥 هنوز کاربری مجاز نشده است.",
+      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } }
+    );
     return;
   }
 
@@ -265,7 +308,7 @@ async function handleMessage(env, message) {
 
   if (text.startsWith("/start")) {
     if (admin) {
-      await sendText(env, chatId, "سلام مدیر عزیز 👋\nپنل مدیریت لینکدونی آماده است.", { reply_markup: panelKeyboard() });
+      await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\n\nسلام مدیر عزیز 👋\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard() });
     } else if (await isAllowed(env, userId)) {
       await sendText(env, chatId, "سلام! 🌟\nپیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.");
     } else {
@@ -274,9 +317,14 @@ async function handleMessage(env, message) {
     return;
   }
 
+  if (text.startsWith("/panel") && admin) {
+    await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\n\nاز دکمه‌های زیر برای مدیریت ربات استفاده کن.", { reply_markup: panelKeyboard() });
+    return;
+  }
+
   if (text.startsWith("/help")) {
     await sendText(env, chatId, admin
-      ? "دستورها:\n/setchannel 1 @Channel\n/setchannel 2 @Channel\n/channels\n/allow شناسه\n/deny شناسه\n/users\n\nتمام پست‌ها، حتی پست مدیران، ابتدا برای تأیید ارسال می‌شوند و فقط با زدن دکمه تأیید در لینکدونی ثبت خواهند شد."
+      ? "📌 راهنمای مدیر\n\n/panel — بازکردن پنل مدیریت\n/setchannel 1 @Channel تا /setchannel 5 @Channel — تنظیم مقصدها\n/channels — نمایش مقصدها\n/allow شناسه — مجازکردن کاربر\n/deny شناسه — لغو دسترسی\n/users — نمایش کاربران مجاز\n\nهمه پست‌ها ابتدا برای تأیید ارسال می‌شوند و فقط پس از انتخاب مقصد منتشر خواهند شد."
       : "محتوای پیشنهادی‌ات را بفرست تا برای مدیران ارسال شود.");
     return;
   }
