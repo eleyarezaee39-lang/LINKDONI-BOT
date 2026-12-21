@@ -252,26 +252,61 @@ function removeVisibleUrls(value) {
     .trim();
 }
 
+function automaticHashtags(value, limit = 5) {
+  const text = String(value || "").replace(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi, " ");
+  const existing = new Set((text.match(/#[\p{L}\p{N}_]+/gu) || []).map((tag) => tag.toLowerCase()));
+  const stopWords = new Set([
+    "برای", "این", "اون", "آن", "های", "هایی", "هست", "است", "بود", "شد", "شود",
+    "کنید", "کنم", "کردن", "کرد", "دارد", "دارم", "با", "از", "به", "در", "را",
+    "که", "و", "یا", "اما", "اگر", "تا", "روی", "یک", "هم", "همه", "خیلی",
+    "the", "and", "for", "with", "from", "this", "that", "are", "you", "your"
+  ]);
+  const words = text.match(/[\p{L}\p{N}‌_]{3,}/gu) || [];
+  const counts = new Map();
+  for (const word of words) {
+    const normalized = word.toLowerCase();
+    if (word.length < 3 || /^\d+$/.test(word) || stopWords.has(normalized) || existing.has("#" + normalized)) continue;
+    counts.set(word, (counts.get(word) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)
+    .slice(0, limit)
+    .map(([word]) => "#" + word.replace(/[^\p{L}\p{N}_‌]/gu, ""));
+}
+
+function addAutomaticHashtags(value, maxLength) {
+  const original = String(value || "").trim();
+  if (!original) return original;
+  const tags = automaticHashtags(original).filter((tag) => !original.toLowerCase().includes(tag.toLowerCase()));
+  if (!tags.length) return original.slice(0, maxLength);
+  const suffix = tags.join(" ");
+  const available = maxLength - suffix.length - 2;
+  const body = original.length > available ? original.slice(0, Math.max(0, available - 1)).trimEnd() + "…" : original;
+  return (body + "\n\n" + suffix).slice(0, maxLength);
+}
+
 async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeyboard) {
   const copied = await tg(env, "copyMessage", {
     ...payload,
     ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
   });
 
-  if (linkKeyboard && sourceMessage?.text) {
+  if (sourceMessage?.text) {
+    const original = linkKeyboard ? removeVisibleUrls(sourceMessage.text) : sourceMessage.text;
     await tg(env, "editMessageText", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
-      text: removeVisibleUrls(sourceMessage.text) || " ",
+      text: addAutomaticHashtags(original, 4096) || " ",
       disable_web_page_preview: true,
-      reply_markup: linkKeyboard,
+      ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
     });
-  } else if (linkKeyboard && sourceMessage?.caption) {
+  } else if (sourceMessage?.caption) {
+    const original = linkKeyboard ? removeVisibleUrls(sourceMessage.caption) : sourceMessage.caption;
     await tg(env, "editMessageCaption", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
-      caption: removeVisibleUrls(sourceMessage.caption) || " ",
-      reply_markup: linkKeyboard,
+      caption: addAutomaticHashtags(original, 1024) || " ",
+      ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
     });
   }
   return copied;
