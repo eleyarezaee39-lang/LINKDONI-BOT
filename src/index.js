@@ -1500,9 +1500,10 @@ async function handleCallback(env, query) {
       hour: "--",
       minute: "--",
       dueAt: Date.now() + (retryAfterSeconds ? retryAfterSeconds * 1000 + 1000 : 0),
-      status: "partial",
+      status: retryAfterSeconds ? "pending" : "partial",
       attempts: 0,
       lastError: retryAfterSeconds ? "Telegram 429; retry_after=" + retryAfterSeconds + "s" : null,
+      retryTargets: retryAfterSeconds ? failedDestinations.map((destination) => destination.index) : undefined,
       publishedDestinations,
       failedDestinations: failedDestinations.map((destination) => destination.index),
       createdAt: Date.now(),
@@ -1875,12 +1876,19 @@ export default {
         const previouslyPublished = Array.isArray(job.publishedDestinations) ? job.publishedDestinations : [];
         const publishedDestinations = [...new Set([...previouslyPublished, ...results])];
         const failedDestinations = allDestinations.filter((destination) => !publishedDestinations.includes(destination.index));
-        job.status = failedDestinations.length ? "partial" : "done";
+        const rateLimited = retryAfterSeconds > 0 && failedDestinations.length > 0;
+        job.status = failedDestinations.length ? (rateLimited ? "pending" : "partial") : "done";
         job.publishedAt = Date.now();
         job.processingAt = null;
         job.publishedDestinations = publishedDestinations;
         job.failedDestinations = failedDestinations.map((destination) => destination.index);
-        delete job.retryTargets;
+        if (rateLimited) {
+          job.retryTargets = job.failedDestinations;
+          job.dueAt = Date.now() + retryAfterSeconds * 1000 + 1000;
+          job.lastError = "Telegram 429; retry_after=" + retryAfterSeconds + "s";
+        } else {
+          delete job.retryTargets;
+        }
         await recordUltraEvent(env, { type: job.status === "done" ? "scheduled_publish" : "scheduled_partial", text: "انتشار زمان‌بندی‌شده: " + publishedDestinations.length + " از " + allDestinations.length + " مقصد" });
         const timeLabel = job.persianLabel + " ساعت " + job.hour + ":" + job.minute;
         const successText = publishedDestinations.length ? "✅ موفق: لینکدونی‌های " + publishedDestinations.join("، ") : "✅ انتشار موفقی ثبت نشد.";
