@@ -1358,7 +1358,7 @@ async function handleCallback(env, query) {
 
   const buttonStyle = (await env.LINKDONI_KV.get("link_button_style")) || "primary";
   const linkKeyboard = groupLinkKeyboard(query.message, buttonStyle);
-  let published = 0;
+  const publishedDestinations = [];
   for (const destination of uniqueSelected) {
     try {
       await copyMessageWithLinkButtons(env, {
@@ -1366,16 +1366,54 @@ async function handleCallback(env, query) {
         from_chat_id: sourceChat,
         message_id: Number(sourceMessage),
       }, query.message, linkKeyboard);
-      published++;
+      publishedDestinations.push(destination.index);
     } catch (error) {
       console.error("Publish failed for destination", destination.index, error);
     }
   }
-  await recordUltraEvent(env, { type: published === uniqueSelected.length ? "publish" : "publish_partial", actor: String(id), text: "انتشار فوری: " + published + " از " + uniqueSelected.length + " مقصد" });
-  await answerCallback(env, query.id, published === uniqueSelected.length
-    ? "✅ انتشار با موفقیت انجام شد."
-    : `⚠️ در ${published} مقصد از ${uniqueSelected.length} مقصد منتشر شد.`);
-  try { await sendText(env, sourceChat, `نتیجه انتشار: ${published} از ${uniqueSelected.length} لینکدونی.`); } catch {}
+  const failedDestinations = uniqueSelected.filter((destination) => !publishedDestinations.includes(destination.index));
+  let recoveryJobId = null;
+  if (failedDestinations.length) {
+    recoveryJobId = "instant-" + crypto.randomUUID();
+    const recoveryJob = {
+      sourceChat,
+      sourceMessage: Number(sourceMessage),
+      destinations: uniqueSelected,
+      destination: uniqueSelected[0].channel,
+      linkKeyboard,
+      linkSourceMessage: {
+        text: query.message.text || "",
+        entities: query.message.entities || [],
+        caption: query.message.caption || "",
+        caption_entities: query.message.caption_entities || []
+      },
+      persianLabel: "انتشار فوری",
+      hour: "--",
+      minute: "--",
+      dueAt: Date.now(),
+      status: "partial",
+      attempts: 0,
+      publishedDestinations,
+      failedDestinations: failedDestinations.map((destination) => destination.index),
+      createdAt: Date.now(),
+      createdBy: String(id)
+    };
+    await env.LINKDONI_KV.put("schedule:" + recoveryJobId, JSON.stringify(recoveryJob));
+  }
+  await recordUltraEvent(env, {
+    type: failedDestinations.length ? "publish_partial" : "publish",
+    actor: String(id),
+    text: "انتشار فوری: " + publishedDestinations.length + " از " + uniqueSelected.length + " مقصد" +
+      (recoveryJobId ? "؛ امکان تلاش مجدد از ULTRA" : "")
+  });
+  await answerCallback(env, query.id, failedDestinations.length
+    ? "⚠️ انتشار ناقص بود؛ مقصدهای ناموفق برای تلاش مجدد در ULTRA ذخیره شدند."
+    : "✅ انتشار با موفقیت انجام شد.");
+  try {
+    await sendText(env, sourceChat,
+      "نتیجه انتشار: " + publishedDestinations.length + " از " + uniqueSelected.length + " لینکدونی." +
+      (recoveryJobId ? "\\n🔁 مقصدهای ناموفق در مرکز ULTRA برای تلاش مجدد ذخیره شدند." : ""));
+  } catch {}
   try { await tg(env, "editMessageReplyMarkup", { chat_id: query.message.chat.id, message_id: query.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch {}
 }
 
