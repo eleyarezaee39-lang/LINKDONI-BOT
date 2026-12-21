@@ -1412,7 +1412,7 @@ async function handleCallback(env, query) {
   try {
     await sendText(env, sourceChat,
       "نتیجه انتشار: " + publishedDestinations.length + " از " + uniqueSelected.length + " لینکدونی." +
-      (recoveryJobId ? "\\n🔁 مقصدهای ناموفق در مرکز ULTRA برای تلاش مجدد ذخیره شدند." : ""));
+      (recoveryJobId ? "\n🔁 مقصدهای ناموفق در مرکز ULTRA برای تلاش مجدد ذخیره شدند." : ""));
   } catch {}
   try { await tg(env, "editMessageReplyMarkup", { chat_id: query.message.chat.id, message_id: query.message.message_id, reply_markup: { inline_keyboard: [] } }); } catch {}
 }
