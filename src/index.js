@@ -296,7 +296,7 @@ async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeybo
     await tg(env, "editMessageText", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
-      text: addAutomaticHashtags(original, 4096) || " ",
+      text: original || " ",
       disable_web_page_preview: true,
       ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
     });
@@ -305,7 +305,7 @@ async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeybo
     await tg(env, "editMessageCaption", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
-      caption: addAutomaticHashtags(original, 1024) || " ",
+      caption: original || " ",
       ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
     });
   }
@@ -649,6 +649,41 @@ async function askAdminAI(env, prompt, mode = "chat", history = []) {
   return result?.response || result?.result || "پاسخی دریافت نشد.";
 }
 
+async function generateSEOHashtags(env, content) {
+  if (!env.AI || typeof env.AI.run !== "function") {
+    throw new Error("Workers AI binding AI is not configured");
+  }
+  const prompt = [
+    "برای متن زیر دقیقاً ۵ هشتگ فارسی یا انگلیسیِ مرتبط و کاربردی برای پیدا شدن محتوا در جست‌وجوی تلگرام تولید کن.",
+    "موضوع اصلی و عبارت‌های مهم متن را تشخیص بده؛ هشتگ عمومی، تکراری یا نامرتبط نساز.",
+    "فقط ۵ هشتگ یکتا در یک خط خروجی بده؛ بدون شماره، توضیح یا متن اضافه.",
+    "متن پست:",
+    String(content).slice(0, 7000)
+  ].join("\n");
+  const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+    messages: [
+      { role: "system", content: "تو متخصص سئوی محتوای فارسی و انتخاب هشتگ برای جست‌وجوی تلگرام هستی. فقط هشتگ‌های دقیق و مرتبط تولید کن." },
+      { role: "user", content: prompt }
+    ],
+    max_tokens: 160,
+    temperature: 0.35,
+    top_p: 0.85
+  });
+  const response = String(result?.response || result?.result || "");
+  const tags = [...new Set((response.match(/#[\p{L}\p{N}_‌]+/gu) || []).map((tag) => tag.toLowerCase()))].slice(0, 5);
+  if (tags.length !== 5) throw new Error("AI did not return exactly five hashtags");
+  return tags;
+}
+
+function appendSEOHashtags(content, tags, maxLength) {
+  const suffix = tags.join(" ");
+  const available = maxLength - suffix.length - 2;
+  if (available < 20) throw new Error("Post is too long to append hashtags");
+  const body = String(content || "").trim();
+  const clipped = body.length > available ? body.slice(0, available - 1).trimEnd() + "…" : body;
+  return clipped ? clipped + "\n\n" + suffix : suffix;
+}
+
 async function handleCallback(env, query) {
   const id = query.from.id;
   const data = query.data || "";
@@ -969,10 +1004,8 @@ async function handleCallback(env, query) {
       }
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
-    await answerCallback(env, query.id, "ابتدا مقصد انتشار را انتخاب کن.");
-    await sendText(env, id, "📌 پست زمان‌بندی‌شده در کدام لینکدونی ثبت شود؟", {
-      reply_markup: scheduleDestinationKeyboard(configuredChannels)
-    });
+    await answerCallback(env, query.id, "ابتدا زمان انتشار را انتخاب کن.");
+    await sendScheduleCalendar(env, id, gregorianIso(new Date(Date.now() + IRAN_OFFSET_MS)));
     return;
   }
 
@@ -1011,11 +1044,25 @@ async function handleCallback(env, query) {
       }
       draft.destinations = selected;
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
-      const today = new Date(Date.now() + IRAN_OFFSET_MS);
-      const currentJalaliYear = jalaliDateParts(today).year;
       const label = selected.length === 1 ? "لینکدونی " + selected[0].index : "همه لینکدونی‌ها";
       await answerCallback(env, query.id, "مقصد انتخاب شد: " + label);
-      await editScheduleMessage(env, query, "📆 مقصد: " + label + "\nحالا سال انتشار را به‌صورت دستی انتخاب کن:", scheduleYearKeyboard(currentJalaliYear));
+      if (draft.dueAt) {
+        await editScheduleMessage(env, query,
+          "📋 تأیید زمان‌بندی\n\n📅 " + draft.persianLabel +
+          "\n⏰ " + draft.hour + ":" + draft.minute + " به وقت ایران" +
+          "\n📌 مقصد: " + label + "\n\nانتشار را تأیید می‌کنی؟",
+          { inline_keyboard: [
+            [{ text: "✅ تأیید و ثبت زمان‌بندی", callback_data: "schedule_confirm" }],
+            [{ text: "↩️ تغییر ساعت", callback_data: "schedule_back_hours" }],
+            [{ text: "📆 تغییر تاریخ", callback_data: "schedule_back_calendar" }],
+            [{ text: "📌 تغییر مقصد", callback_data: "schedule_back_destination" }],
+            [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
+          ] });
+      } else {
+        const today = new Date(Date.now() + IRAN_OFFSET_MS);
+        const currentJalaliYear = jalaliDateParts(today).year;
+        await editScheduleMessage(env, query, "📆 مقصد: " + label + "\nحالا سال انتشار را انتخاب کن:", scheduleYearKeyboard(currentJalaliYear));
+      }
       return;
     }
 
@@ -1094,18 +1141,11 @@ async function handleCallback(env, query) {
         return;
       }
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
-      await answerCallback(env, query.id, "زمان انتخاب شد.");
+      await answerCallback(env, query.id, "زمان انتخاب شد؛ حالا مقصد را انتخاب کن.");
       await editScheduleMessage(env, query,
-        "📋 تأیید زمان‌بندی\n\n📅 " + draft.persianLabel +
-        "\n⏰ " + draft.hour + ":" + draft.minute + " به وقت ایران" +
-        "\n📌 مقصد: " + (draft.destinations.length === 1 ? "لینکدونی " + draft.destinations[0].index : "همه لینکدونی‌ها") + "\n\nانتشار را تأیید می‌کنی؟",
-        { inline_keyboard: [
-          [{ text: "✅ تأیید و ثبت زمان‌بندی", callback_data: "schedule_confirm" }],
-          [{ text: "↩️ تغییر ساعت", callback_data: "schedule_back_hours" }],
-          [{ text: "📆 تغییر تاریخ", callback_data: "schedule_back_calendar" }],
-          [{ text: "📌 تغییر مقصد", callback_data: "schedule_back_destination" }],
-          [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
-        ] });
+        "⏰ زمان انتشار: " + draft.persianLabel + " ساعت " + draft.hour + ":" + draft.minute +
+        "\n📌 حالا لینکدونی مقصد را انتخاب کن:",
+        scheduleDestinationKeyboard(await getChannels(env)));
       return;
     }
     if (data === "schedule_back_destination") {
@@ -1485,14 +1525,43 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "⚠️ ابتدا حداقل یک لینکدونی تنظیم کن؛ مثال: /setchannel 1 @ChannelUsername");
       return;
     }
-    const keyboard = publishKeyboard(chatId, message.message_id, channels);
-    await tg(env, "copyMessage", {
+    const content = message.text || message.caption || "";
+    if (!content.trim()) {
+      await sendText(env, chatId, "برای هشتگ‌گذاری هوشمند، همراه عکس یا ویدئو یک توضیح کوتاه هم بفرست تا موضوع پست را تشخیص بدهم.");
+      return;
+    }
+    await sendText(env, chatId, "🤖 در حال تحلیل موضوع پست و ساخت ۵ هشتگ مرتبط...");
+    let hashtags;
+    try {
+      hashtags = await generateSEOHashtags(env, content);
+    } catch (error) {
+      console.error("Automatic SEO hashtag generation failed:", error);
+      await sendText(env, chatId, "⚠️ هوش مصنوعی نتوانست ۵ هشتگ معتبر بسازد. پست هنوز وارد مرحله انتشار نشده؛ لطفاً دوباره ارسالش کن.");
+      return;
+    }
+    const preview = await tg(env, "copyMessage", {
       chat_id: chatId,
       from_chat_id: chatId,
-      message_id: message.message_id,
-      reply_markup: keyboard,
+      message_id: message.message_id
     });
-    await sendText(env, chatId, "📝 پیش‌نمایش پست آماده است. برای ثبت در لینکدونی، دکمه تأیید زیر پیش‌نمایش را بزن.");
+    const keyboard = publishKeyboard(chatId, preview.message_id, channels);
+    if (message.text) {
+      await tg(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: preview.message_id,
+        text: appendSEOHashtags(message.text, hashtags, 4096),
+        disable_web_page_preview: true,
+        reply_markup: keyboard
+      });
+    } else {
+      await tg(env, "editMessageCaption", {
+        chat_id: chatId,
+        message_id: preview.message_id,
+        caption: appendSEOHashtags(message.caption, hashtags, 1024),
+        reply_markup: keyboard
+      });
+    }
+    await sendText(env, chatId, "✅ هوش مصنوعی ۵ هشتگ مرتبط ساخت و به پست اضافه کرد. حالا می‌توانی انتشار فوری یا زمان‌بندی را انتخاب کنی.");
     return;
   }
 
