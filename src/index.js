@@ -114,6 +114,17 @@ async function notifyAdmins(env, text, extra = {}) {
   }
 }
 
+async function recordUltraEvent(env, event) {
+  try {
+    const key = "ultra_events";
+    const events = JSON.parse((await env.LINKDONI_KV.get(key)) || "[]");
+    events.push({ at: Date.now(), ...event });
+    await env.LINKDONI_KV.put(key, JSON.stringify(events.slice(-100)));
+  } catch (error) {
+    console.error("ULTRA event log failed", error);
+  }
+}
+
 async function listAllKeys(env, prefix) {
   const keys = [];
   let cursor;
@@ -160,6 +171,7 @@ function panelKeyboard() {
         { text: "👥 کاربران مجاز", callback_data: "users" },
       ],
       [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
+      [{ text: "🚀 مرکز ULTRA | گزارش و مدیریت", callback_data: "ultra_dashboard" }],
       [{ text: "🗂 زمان‌بندی چند پست", callback_data: "batch_start" }],
       [{ text: "🤖 دستیار هوشمند مدیران", callback_data: "admin_ai" }],
       [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
@@ -703,6 +715,56 @@ async function handleCallback(env, query) {
     return;
   }
 
+  if (data === "ultra_dashboard") {
+    const listed = await listAllKeys(env, "schedule:");
+    const counts = { pending: 0, done: 0, partial: 0, failed: 0, processing: 0 };
+    const retryRows = [];
+    for (const item of listed) {
+      const raw = await env.LINKDONI_KV.get(item.name);
+      if (!raw) continue;
+      try {
+        const job = JSON.parse(raw);
+        if (Object.prototype.hasOwnProperty.call(counts, job.status)) counts[job.status]++;
+        if ((job.status === "partial" || job.status === "pending") && Array.isArray(job.failedDestinations) && job.failedDestinations.length) {
+          retryRows.push([{ text: "🔁 تلاش مجدد " + (job.persianLabel || job.day || "انتشار") + " " + (job.hour || ""), callback_data: "ultra_retry:" + item.name.slice(9) }]);
+        }
+      } catch {}
+    }
+    const events = JSON.parse((await env.LINKDONI_KV.get("ultra_events")) || "[]");
+    const recent = events.slice(-8).reverse().map((event) => "• " + new Date(event.at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) + " — " + event.text).join("\n");
+    const rows = [...retryRows.slice(0, 8), [{ text: "🔄 به‌روزرسانی گزارش", callback_data: "ultra_dashboard" }], [{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]];
+    await answerCallback(env, query.id, "گزارش ULTRA آماده شد.");
+    await editPanelMessage(env, query,
+      "🚀 مرکز فرماندهی LINKDONI X ULTRA\n\n📊 وضعیت انتشارها\n🕒 در انتظار: " + counts.pending + "\n✅ موفق: " + counts.done + "\n⚠️ ناقص: " + counts.partial + "\n❌ ناموفق: " + counts.failed + "\n⚙️ در حال پردازش: " + counts.processing + "\n\n🧾 آخرین فعالیت‌ها\n" + (recent || "هنوز فعالیتی ثبت نشده است.") + "\n\nبرای مقصدهای ناموفق، دکمه تلاش مجدد را بزن.",
+      { inline_keyboard: rows });
+    return;
+  }
+
+  const ultraRetryMatch = data.match(/^ultra_retry:([A-Za-z0-9-]{8,50})$/);
+  if (ultraRetryMatch) {
+    const key = "schedule:" + ultraRetryMatch[1];
+    const raw = await env.LINKDONI_KV.get(key);
+    if (!raw) { await answerCallback(env, query.id, "زمان‌بندی پیدا نشد."); return; }
+    const job = JSON.parse(raw);
+    const failed = Array.isArray(job.failedDestinations) ? job.failedDestinations : [];
+    const all = Array.isArray(job.destinations) ? job.destinations : [{ index: 1, channel: job.destination }];
+    const retryTargets = all.filter((destination) => failed.includes(destination.index));
+    if (!retryTargets.length) { await answerCallback(env, query.id, "مقصد ناموفقی برای تلاش مجدد ثبت نشده است."); return; }
+    job.destinations = retryTargets;
+    job.destination = retryTargets[0].channel;
+    job.status = "pending";
+    job.dueAt = Date.now();
+    job.processingAt = null;
+    job.retryRequestedAt = Date.now();
+    job.retryCount = Number(job.retryCount || 0) + 1;
+    job.failedDestinations = [];
+    await env.LINKDONI_KV.put(key, JSON.stringify(job));
+    await recordUltraEvent(env, { type: "retry", actor: String(id), text: "درخواست تلاش مجدد برای " + retryTargets.length + " مقصد" });
+    await answerCallback(env, query.id, "تلاش مجدد برای مقصدهای ناموفق در صف قرار گرفت.");
+    await sendText(env, id, "🔁 تلاش مجدد ثبت شد. اجرای آن در نوبت بعدی Cron انجام می‌شود.");
+    return;
+  }
+
   if (data === "schedule_noop") {
     await answerCallback(env, query.id, "");
     return;
@@ -1188,6 +1250,7 @@ async function handleCallback(env, query) {
       console.error("Publish failed for destination", destination.index, error);
     }
   }
+  await recordUltraEvent(env, { type: published === uniqueSelected.length ? "publish" : "publish_partial", actor: String(id), text: "انتشار فوری: " + published + " از " + uniqueSelected.length + " مقصد" });
   await answerCallback(env, query.id, published === uniqueSelected.length
     ? "✅ انتشار با موفقیت انجام شد."
     : `⚠️ در ${published} مقصد از ${uniqueSelected.length} مقصد منتشر شد.`);
@@ -1435,6 +1498,7 @@ export default {
         job.processingAt = null;
         job.publishedDestinations = results;
         job.failedDestinations = failedDestinations.map((destination) => destination.index);
+        await recordUltraEvent(env, { type: job.status === "done" ? "scheduled_publish" : "scheduled_partial", text: "انتشار زمان‌بندی‌شده: " + results.length + " از " + destinations.length + " مقصد" });
         const timeLabel = job.persianLabel + " ساعت " + job.hour + ":" + job.minute;
         const successText = results.length ? "✅ موفق: لینکدونی‌های " + results.join("، ") : "✅ انتشار موفقی ثبت نشد.";
         const failureText = failedDestinations.length ? "\n❌ ناموفق: لینکدونی‌های " + failedDestinations.map((destination) => destination.index).join("، ") : "";
@@ -1444,6 +1508,9 @@ export default {
         job.status = "pending";
         job.processingAt = null;
         job.lastError = String(error && error.message || error).slice(0, 300);
+        const destinations = Array.isArray(job.destinations) ? job.destinations : [{ index: 1, channel: job.destination }];
+        job.failedDestinations = destinations.map((destination) => destination.index);
+        await recordUltraEvent(env, { type: "scheduled_error", text: "خطا در انتشار زمان‌بندی‌شده: " + job.lastError.slice(0, 120) });
       }
       await env.LINKDONI_KV.put(key, JSON.stringify(job));
     }
