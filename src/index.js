@@ -386,6 +386,7 @@ function persianCalendarKeyboard(anchor) {
     { text: "ماه بعد ➡️", callback_data: "schedule_month:" + shiftPersianMonth(anchor, 1) }
   ]);
   rows.push([{ text: "📆 انتخاب سال", callback_data: "schedule_years:" + p.year }]);
+  rows.push([{ text: "↩️ بازگشت به انتخاب مقصد", callback_data: "schedule_back_destination" }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
   return adminStyledKeyboard({ inline_keyboard: rows });
 }
@@ -418,6 +419,7 @@ function persianWeekKeyboard(anchor) {
     { text: "📅 نمایش ماه کامل", callback_data: "schedule_month:" + gregorianIso(weekStart) },
     { text: "📆 انتخاب سال", callback_data: "schedule_years:" + p.year }
   ]);
+  rows.push([{ text: "↩️ بازگشت به انتخاب مقصد", callback_data: "schedule_back_destination" }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
   return adminStyledKeyboard({ inline_keyboard: rows });
 }
@@ -433,6 +435,7 @@ function scheduleDestinationKeyboard(channels) {
   }
   rows.push([{ text: "🚀 همه لینکدونی‌ها", callback_data: "schedule_dest:all", style: "success" }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel", style: "danger" }]);
+  rows.push([{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]);
   return adminStyledKeyboard({ inline_keyboard: rows });
 }
 
@@ -799,6 +802,12 @@ async function handleCallback(env, query) {
           [{ text: "↩️ تغییر ساعت", callback_data: "schedule_back_hours" }],
           [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
         ] });
+      return;
+    }
+    if (data === "schedule_back_destination") {
+      const channels = await getChannels(env);
+      await answerCallback(env, query.id, "انتخاب دوباره مقصد");
+      await editScheduleMessage(env, query, "📌 مقصد انتشار را انتخاب کن:", scheduleDestinationKeyboard(channels));
       return;
     }
     if (data === "schedule_back_hours") {
