@@ -1384,6 +1384,8 @@ export default {
         job.processingAt = null;
         job.publishedDestinations = results;
         job.failedDestinations = failedDestinations.map((destination) => destination.index);
+        if (results.length) await ultraLog(env, "published", { count: results.length, destinations: results, scheduled: true });
+        if (failedDestinations.length) await ultraLog(env, "publish_failed", { destinations: failedDestinations.map((destination) => destination.index), scheduled: true });
         const timeLabel = job.persianLabel + " ساعت " + job.hour + ":" + job.minute;
         const successText = results.length ? "✅ موفق: لینکدونی‌های " + results.join("، ") : "✅ انتشار موفقی ثبت نشد.";
         const failureText = failedDestinations.length ? "\n❌ ناموفق: لینکدونی‌های " + failedDestinations.map((destination) => destination.index).join("، ") : "";
