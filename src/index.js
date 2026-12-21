@@ -537,8 +537,11 @@ async function handleCallback(env, query) {
       linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary")
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
-    await answerCallback(env, query.id, "تقویم شمسی باز شد.");
-    await sendScheduleCalendar(env, id, anchor);
+    const currentJalaliYear = jalaliDateParts(today).year;
+    await answerCallback(env, query.id, "ابتدا سال انتشار را خودت انتخاب کن.");
+    await sendText(env, id, "📆 سال انتشار را به‌صورت دستی انتخاب کن:", {
+      reply_markup: scheduleYearKeyboard(currentJalaliYear)
+    });
     return;
   }
 
