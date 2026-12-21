@@ -800,6 +800,8 @@ async function handleCallback(env, query) {
         { inline_keyboard: [
           [{ text: "✅ تأیید و ثبت زمان‌بندی", callback_data: "schedule_confirm" }],
           [{ text: "↩️ تغییر ساعت", callback_data: "schedule_back_hours" }],
+          [{ text: "📆 تغییر تاریخ", callback_data: "schedule_back_calendar" }],
+          [{ text: "📌 تغییر مقصد", callback_data: "schedule_back_destination" }],
           [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
         ] });
       return;
