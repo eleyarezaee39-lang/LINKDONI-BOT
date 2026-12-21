@@ -128,7 +128,8 @@ function panelKeyboard() {
         { text: "🎨 رنگ دکمه‌ها", callback_data: "linkstyle" },
         { text: "👥 کاربران مجاز", callback_data: "users" },
       ],
-      [{ text: "🧠 دستیار هوشمند مدیران", callback_data: "ai_open" }],\n      [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
+      [{ text: "🧠 دستیار هوشمند مدیران", callback_data: "ai_open" }],
+      [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
       [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
     ],
   });
@@ -1064,7 +1065,7 @@ async function handleMessage(env, message) {
   }
 
   if (admin && text.startsWith("/ask")) {
-    const prompt = text.replace(/^\/ask(?:@\w+)?\\s*/i, "").trim();
+    const prompt = text.replace(/^\/ask(?:@\w+)?\s*/i, "").trim();
     if (!prompt) {
       await sendText(env, chatId, "🧠 برای پرسیدن سؤال بنویس:\\n/ask سوالت درباره مدیریت یا عملکرد ربات");
       return;
