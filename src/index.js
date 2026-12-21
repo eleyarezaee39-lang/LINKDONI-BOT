@@ -159,24 +159,36 @@ function mainMenuKeyboard() {
   });
 }
 
-function panelKeyboard() {
-  return adminStyledKeyboard({
-    inline_keyboard: [
-      [
-        { text: "📊 وضعیت ربات", callback_data: "status" },
-        { text: "🗂 لینکدونی‌ها", callback_data: "channels" },
-      ],
-      [
-        { text: "🎨 رنگ دکمه‌ها", callback_data: "linkstyle" },
-        { text: "👥 کاربران مجاز", callback_data: "users" },
-      ],
+function panelKeyboard(group = "root") {
+  const groups = {
+    publish: [
+      [{ text: "🗂 لینکدونی‌ها", callback_data: "channels" }],
       [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
-      [{ text: "🚀 مرکز ULTRA | گزارش و مدیریت", callback_data: "ultra_dashboard" }],
-      [{ text: "🗂 زمان‌بندی چند پست", callback_data: "batch_start" }],
-      [{ text: "🤖 دستیار هوشمند مدیران", callback_data: "admin_ai" }],
-      [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
+      [{ text: "🗂 زمان‌بندی چند پست", callback_data: "batch_start" }]
     ],
-  });
+    manage: [
+      [{ text: "🎨 رنگ دکمه‌ها", callback_data: "linkstyle" }],
+      [{ text: "👥 کاربران مجاز", callback_data: "users" }],
+      [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }]
+    ],
+    monitor: [
+      [{ text: "📊 وضعیت ربات", callback_data: "status" }],
+      [{ text: "🚀 مرکز ULTRA | گزارش و مدیریت", callback_data: "ultra_dashboard" }]
+    ],
+    ai: [[{ text: "🤖 دستیار هوشمند مدیران", callback_data: "admin_ai" }]]
+  };
+  if (group !== "root" && groups[group]) {
+    return adminStyledKeyboard({ inline_keyboard: [
+      ...groups[group],
+      [{ text: "⬅️ بازگشت به دسته‌بندی‌های پنل", callback_data: "panel_group:root" }]
+    ] });
+  }
+  return adminStyledKeyboard({ inline_keyboard: [
+    [{ text: "📤 انتشار و زمان‌بندی ▾", callback_data: "panel_group:publish" }],
+    [{ text: "⚙️ تنظیمات و کاربران ▾", callback_data: "panel_group:manage" }],
+    [{ text: "📊 وضعیت و ULTRA ▾", callback_data: "panel_group:monitor" }],
+    [{ text: "🤖 هوش مصنوعی ▾", callback_data: "panel_group:ai" }]
+  ] });
 }
 
 
@@ -680,6 +692,23 @@ function appendSEOHashtags(content, tags, maxLength) {
 async function handleCallback(env, query) {
   const id = query.from.id;
   const data = query.data || "";
+
+  const panelGroupMatch = data.match(/^panel_group:(root|publish|manage|monitor|ai)$/);
+  if (panelGroupMatch) {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "این بخش فقط برای مدیران در گفت‌وگوی خصوصی است.");
+      return;
+    }
+    await answerCallback(env, query.id, "دسته‌بندی پنل");
+    await tg(env, "editMessageText", {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      text: "⚙️ پنل مدیریت لینکدونی\\n\\n" + (panelGroupMatch[1] === "root" ? "یک بخش را انتخاب کن." : "ابزار موردنظر را انتخاب کن."),
+      reply_markup: panelKeyboard(panelGroupMatch[1]),
+      disable_web_page_preview: true
+    });
+    return;
+  }
 
   if (data === "admin_ai") {
     if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
