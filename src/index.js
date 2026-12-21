@@ -852,14 +852,13 @@ async function handleCallback(env, query) {
     const all = Array.isArray(job.destinations) ? job.destinations : [{ index: 1, channel: job.destination }];
     const retryTargets = all.filter((destination) => failed.includes(destination.index));
     if (!retryTargets.length) { await answerCallback(env, query.id, "مقصد ناموفقی برای تلاش مجدد ثبت نشده است."); return; }
-    job.destinations = retryTargets;
-    job.destination = retryTargets[0].channel;
+    // Keep the full destination list and retry only failed destinations.
+    job.retryTargets = retryTargets.map((destination) => destination.index);
     job.status = "pending";
     job.dueAt = Date.now();
     job.processingAt = null;
     job.retryRequestedAt = Date.now();
     job.retryCount = Number(job.retryCount || 0) + 1;
-    job.failedDestinations = [];
     await env.LINKDONI_KV.put(key, JSON.stringify(job));
     await recordUltraEvent(env, { type: "retry", actor: String(id), text: "درخواست تلاش مجدد برای " + retryTargets.length + " مقصد" });
     await answerCallback(env, query.id, "تلاش مجدد برای مقصدهای ناموفق در صف قرار گرفت.");
@@ -1640,9 +1639,15 @@ export default {
       job.attempts = Number(job.attempts || 0) + 1;
       await env.LINKDONI_KV.put(key, JSON.stringify(job));
       try {
-        const destinations = Array.isArray(job.destinations) && job.destinations.length
+        const allDestinations = Array.isArray(job.destinations) && job.destinations.length
           ? job.destinations
           : [{ index: 1, channel: job.destination }];
+        const retryTargets = Array.isArray(job.retryTargets) && job.retryTargets.length
+          ? new Set(job.retryTargets)
+          : null;
+        const destinations = retryTargets
+          ? allDestinations.filter((destination) => retryTargets.has(destination.index))
+          : allDestinations;
         const results = [];
         for (const destination of destinations) {
           try {
@@ -1656,16 +1661,19 @@ export default {
             console.error("Scheduled publish failed for destination", destination.index, publishError);
           }
         }
-        if (!results.length) throw new Error("Scheduled publish failed for all destinations");
-        const failedDestinations = destinations.filter((destination) => !results.includes(destination.index));
-        job.status = results.length === destinations.length ? "done" : "partial";
+        if (!results.length) throw new Error("Scheduled publish failed for all selected destinations");
+        const previouslyPublished = Array.isArray(job.publishedDestinations) ? job.publishedDestinations : [];
+        const publishedDestinations = [...new Set([...previouslyPublished, ...results])];
+        const failedDestinations = allDestinations.filter((destination) => !publishedDestinations.includes(destination.index));
+        job.status = failedDestinations.length ? "partial" : "done";
         job.publishedAt = Date.now();
         job.processingAt = null;
-        job.publishedDestinations = results;
+        job.publishedDestinations = publishedDestinations;
         job.failedDestinations = failedDestinations.map((destination) => destination.index);
-        await recordUltraEvent(env, { type: job.status === "done" ? "scheduled_publish" : "scheduled_partial", text: "انتشار زمان‌بندی‌شده: " + results.length + " از " + destinations.length + " مقصد" });
+        delete job.retryTargets;
+        await recordUltraEvent(env, { type: job.status === "done" ? "scheduled_publish" : "scheduled_partial", text: "انتشار زمان‌بندی‌شده: " + publishedDestinations.length + " از " + allDestinations.length + " مقصد" });
         const timeLabel = job.persianLabel + " ساعت " + job.hour + ":" + job.minute;
-        const successText = results.length ? "✅ موفق: لینکدونی‌های " + results.join("، ") : "✅ انتشار موفقی ثبت نشد.";
+        const successText = publishedDestinations.length ? "✅ موفق: لینکدونی‌های " + publishedDestinations.join("، ") : "✅ انتشار موفقی ثبت نشد.";
         const failureText = failedDestinations.length ? "\n❌ ناموفق: لینکدونی‌های " + failedDestinations.map((destination) => destination.index).join("، ") : "";
         await notifyAdmins(env, successText + failureText + "\n" + timeLabel);
       } catch (error) {
@@ -1673,8 +1681,16 @@ export default {
         job.status = "pending";
         job.processingAt = null;
         job.lastError = String(error && error.message || error).slice(0, 300);
-        const destinations = Array.isArray(job.destinations) ? job.destinations : [{ index: 1, channel: job.destination }];
-        job.failedDestinations = destinations.map((destination) => destination.index);
+        const allDestinations = Array.isArray(job.destinations) ? job.destinations : [{ index: 1, channel: job.destination }];
+        const retryTargets = Array.isArray(job.retryTargets) && job.retryTargets.length
+          ? new Set(job.retryTargets)
+          : null;
+        const attemptedDestinations = retryTargets
+          ? allDestinations.filter((destination) => retryTargets.has(destination.index))
+          : allDestinations;
+        const previouslyPublished = Array.isArray(job.publishedDestinations) ? job.publishedDestinations : [];
+        job.failedDestinations = [...new Set([...previouslyPublished, ...attemptedDestinations.map((destination) => destination.index)])]
+          .filter((index) => !previouslyPublished.includes(index));
         await recordUltraEvent(env, { type: "scheduled_error", text: "خطا در انتشار زمان‌بندی‌شده: " + job.lastError.slice(0, 120) });
       }
       await env.LINKDONI_KV.put(key, JSON.stringify(job));
