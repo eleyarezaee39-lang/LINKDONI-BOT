@@ -5,6 +5,7 @@
   "compatibility_date": "2026-12-20",
   "workers_dev": true,
   "triggers": { "crons": ["* * * * *"] },
+  "ai": { "binding": "AI" },
   "kv_namespaces": [
     {
       "binding": "LINKDONI_KV",
