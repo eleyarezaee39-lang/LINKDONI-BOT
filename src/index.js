@@ -846,7 +846,13 @@ async function handleCallback(env, query) {
     await tg(env, "editMessageText", {
       chat_id: query.message.chat.id,
       message_id: query.message.message_id,
-      text: "🤖 دستیار هوشمند مدیران\\n\\n" + (aiGroupMatch[1] === "root" ? "یک دسته را انتخاب کن." : "ابزار موردنظرت را انتخاب کن؛ سپس متن یا درخواستت را بفرست."),
+      text: "🤖 دستیار هوشمند مدیران\\n\\n" + ({
+        root: "از این بخش‌ها استفاده کن:\\n✍️ نوشتن و ویرایش: اصلاح و آماده‌سازی متن‌ها.\\n📈 رشد و سئو: بهتر دیده‌شدن محتوا و جذب مخاطب.\\n💡 تولید محتوا: ساخت ایده، کپشن، تبلیغ و کمپین.\\n🧪 تحلیل و کنترل کیفیت: پیدا کردن ایرادها و بهتر کردن پست‌ها.",
+        writing: "✍️ نوشتن و ویرایش\\nبرای اصلاح، بازنویسی، ترجمه یا کوتاه‌کردن متن‌هاست. ابزار دلخواهت را انتخاب کن؛ سپس متن را بفرست.",
+        growth: "📈 رشد، سئو و جذب مخاطب\\nبرای جذاب‌تر شدن شروع پست، شناخت مخاطب، دعوت به اقدام، هشتگ‌سازی و بهبود قابلیت جست‌وجوی محتواست.",
+        creation: "💡 تولید محتوا و کمپین\\nبرای ساخت کپشن، عنوان، ایده، متن تبلیغاتی، تقویم محتوا و برنامه کمپین استفاده می‌شود.",
+        review: "🧪 تحلیل و کنترل کیفیت\\nبرای بررسی نقاط قوت و ضعف پست، پیدا کردن ایرادها و دریافت پیشنهادهای اصلاحی است."
+      })[aiGroupMatch[1]],
       reply_markup: adminAIKeyboard(aiGroupMatch[1]),
       disable_web_page_preview: true
     });
@@ -942,7 +948,7 @@ async function handleCallback(env, query) {
     await tg(env, "editMessageText", {
       chat_id: query.message.chat.id,
       message_id: query.message.message_id,
-      text: "✅ ابزار «" + aiModeMatch[1] + "» فعال شد.\n\nحالا متن یا درخواستت را در همین گفت‌وگو بفرست. برای تغییر ابزار از دکمه زیر استفاده کن.",
+      text: "✅ ابزار «" + aiModeMatch[1] + "» فعال شد.\\n\\n📌 کاربرد این ابزار: " + (ADMIN_AI_MODES[aiModeMatch[1]] || "پاسخ‌گویی به درخواستت") + ".\\n\\n✉️ حالا متن یا درخواستت را در همین گفت‌وگو بفرست تا بر همین اساس کمکت کنم. برای تغییر ابزار از دکمه زیر استفاده کن.",
       reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 تغییر ابزار / بازگشت به دسته‌بندی‌ها", callback_data: "admin_ai_home" }], [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] }),
       disable_web_page_preview: true
     });
