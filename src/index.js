@@ -454,6 +454,16 @@ function scheduledEpoch(day, hour, minute) {
   return gregorianMidnight + Number(hour) * 3600000 + Number(minute) * 60000 - IRAN_OFFSET_MS;
 }
 
+async function editScheduleMessage(env, query, text, keyboard) {
+  return tg(env, "editMessageText", {
+    chat_id: query.message.chat.id,
+    message_id: query.message.message_id,
+    text,
+    reply_markup: keyboard,
+    disable_web_page_preview: true
+  });
+}
+
 async function sendScheduleCalendar(env, adminId, anchor) {
   await sendText(env, adminId,
     "🗓 تاریخ انتشار را از تقویم شمسی انتخاب کن. همه زمان‌ها به وقت ایران هستند.",
@@ -547,7 +557,7 @@ async function handleCallback(env, query) {
         }
       }
       await answerCallback(env, query.id, "زمان‌بندی لغو شد.");
-      await sendText(env, id, "❌ زمان‌بندی لغو شد.");
+      await editScheduleMessage(env, query, "❌ زمان‌بندی لغو شد.", { inline_keyboard: [] });
       return;
     }
     if (!draftRaw) {
@@ -567,17 +577,17 @@ async function handleCallback(env, query) {
 
     if (yearsMatch) {
       await answerCallback(env, query.id, "انتخاب سال");
-      await sendText(env, id, "سال موردنظر را انتخاب کن:", { reply_markup: scheduleYearKeyboard(Number(yearsMatch[1])) });
+      await editScheduleMessage(env, query, "سال موردنظر را انتخاب کن:", scheduleYearKeyboard(Number(yearsMatch[1])));
       return;
     }
     if (yearMatch) {
       await answerCallback(env, query.id, "سال انتخاب شد.");
-      await sendText(env, id, "ماه موردنظر را انتخاب کن:", { reply_markup: scheduleMonthKeyboard(Number(yearMatch[1])) });
+      await editScheduleMessage(env, query, "ماه موردنظر را انتخاب کن:", scheduleMonthKeyboard(Number(yearMatch[1])));
       return;
     }
     if (monthsMatch) {
       await answerCallback(env, query.id, "انتخاب ماه");
-      await sendText(env, id, "ماه موردنظر را انتخاب کن:", { reply_markup: scheduleMonthKeyboard(Number(monthsMatch[1])) });
+      await editScheduleMessage(env, query, "ماه موردنظر را انتخاب کن:", scheduleMonthKeyboard(Number(monthsMatch[1])));
       return;
     }
     if (monthPickMatch) {
@@ -589,18 +599,18 @@ async function handleCallback(env, query) {
       }
       const date = gregorianIso(new Date(gregorianDayForJalali(year, month, 1)));
       await answerCallback(env, query.id, "ماه انتخاب شد.");
-      await sendScheduleCalendar(env, id, date);
+      await editScheduleMessage(env, query, "🗓 سال و ماه انتخاب شد؛ حالا روز دقیق انتشار را انتخاب کن:", persianCalendarKeyboard(date));
       return;
     }
     if (weekMatch) {
       await answerCallback(env, query.id, "نمایش هفته");
-      await sendText(env, id, "🗓 روز موردنظر این هفته را انتخاب کن:", { reply_markup: persianWeekKeyboard(weekMatch[1]) });
+      await editScheduleMessage(env, query, "🗓 روز موردنظر این هفته را انتخاب کن:", persianWeekKeyboard(weekMatch[1]));
       return;
     }
 
     if (monthMatch) {
       await answerCallback(env, query.id, "ماه انتخاب شد.");
-      await sendScheduleCalendar(env, id, monthMatch[1]);
+      await editScheduleMessage(env, query, "🗓 روز انتشار را انتخاب کن:", persianCalendarKeyboard(monthMatch[1]));
       return;
     }
     if (dayMatch) {
@@ -611,18 +621,14 @@ async function handleCallback(env, query) {
       }).format(new Date(dayMatch[1] + "T12:00:00Z"));
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
       await answerCallback(env, query.id, "روز انتخاب شد.");
-      await sendText(env, id, "⏰ ساعت انتشار در " + draft.persianLabel + " را انتخاب کن:", {
-        reply_markup: scheduleHourKeyboard()
-      });
+      await editScheduleMessage(env, query, "⏰ ساعت انتشار در " + draft.persianLabel + " را انتخاب کن:", scheduleHourKeyboard());
       return;
     }
     if (hourMatch) {
       draft.hour = hourMatch[1];
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
       await answerCallback(env, query.id, "ساعت انتخاب شد.");
-      await sendText(env, id, "دقیقه انتشار را انتخاب کن:", {
-        reply_markup: scheduleMinuteKeyboard(draft.hour)
-      });
+      await editScheduleMessage(env, query, "دقیقه انتشار را انتخاب کن:", scheduleMinuteKeyboard(draft.hour));
       return;
     }
     if (minuteMatch) {
@@ -630,30 +636,31 @@ async function handleCallback(env, query) {
       draft.dueAt = scheduledEpoch(draft.day, draft.hour, draft.minute);
       if (draft.dueAt <= Date.now() + 60000) {
         await answerCallback(env, query.id, "این زمان گذشته یا خیلی نزدیک است.");
-        await sendText(env, id, "زمان دیگری انتخاب کن:", { reply_markup: scheduleHourKeyboard() });
+        await editScheduleMessage(env, query, "زمان دیگری انتخاب کن:", scheduleHourKeyboard());
         return;
       }
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
       await answerCallback(env, query.id, "زمان انتخاب شد.");
-      await sendText(env, id,
+      await editScheduleMessage(env, query,
         "📋 تأیید زمان‌بندی\n\n📅 " + draft.persianLabel +
         "\n⏰ " + draft.hour + ":" + draft.minute + " به وقت ایران" +
         "\n📌 مقصد: لینکدونی شماره ۱\n\nانتشار را تأیید می‌کنی؟",
-        { reply_markup: { inline_keyboard: [
+        { inline_keyboard: [
           [{ text: "✅ تأیید و ثبت زمان‌بندی", callback_data: "schedule_confirm" }],
           [{ text: "↩️ تغییر ساعت", callback_data: "schedule_back_hours" }],
           [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
-        ] } });
+        ] });
       return;
     }
     if (data === "schedule_back_hours") {
       await answerCallback(env, query.id, "انتخاب ساعت");
-      await sendText(env, id, "ساعت انتشار را انتخاب کن:", { reply_markup: scheduleHourKeyboard() });
+      await editScheduleMessage(env, query, "ساعت انتشار را انتخاب کن:", scheduleHourKeyboard());
       return;
     }
     if (data === "schedule_back_calendar") {
       await answerCallback(env, query.id, "تقویم شمسی");
-      await sendScheduleCalendar(env, id, draft.day || gregorianIso(new Date(Date.now() + IRAN_OFFSET_MS)));
+      const anchor = draft.day || gregorianIso(new Date(Date.now() + IRAN_OFFSET_MS));
+      await editScheduleMessage(env, query, "🗓 تقویم شمسی؛ سال، ماه و روز را خودت انتخاب کن:", persianCalendarKeyboard(anchor));
       return;
     }
     if (data === "schedule_cancel") {
@@ -684,9 +691,10 @@ async function handleCallback(env, query) {
       await env.LINKDONI_KV.put("schedule:" + jobId, JSON.stringify(job));
       await env.LINKDONI_KV.delete(draftKey);
       await answerCallback(env, query.id, "زمان‌بندی ثبت شد.");
-      await sendText(env, id,
+      await editScheduleMessage(env, query,
         "✅ زمان‌بندی با موفقیت ثبت شد.\n📅 " + job.persianLabel +
-        "\n⏰ " + job.hour + ":" + job.minute + " به وقت ایران\n📌 لینکدونی شماره ۱");
+        "\n⏰ " + job.hour + ":" + job.minute + " به وقت ایران\n📌 لینکدونی شماره ۱",
+        { inline_keyboard: [] });
       return;
     }
   }
