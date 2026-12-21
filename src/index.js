@@ -612,7 +612,13 @@ async function handleCallback(env, query) {
     const draft = {
       sourceChat: scheduleStart[1],
       sourceMessage: Number(scheduleStart[2]),
-      linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary")
+      linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary"),
+      linkSourceMessage: {
+        text: sourcePreview.text || "",
+        entities: sourcePreview.entities || [],
+        caption: sourcePreview.caption || "",
+        caption_entities: sourcePreview.caption_entities || []
+      }
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
     await answerCallback(env, query.id, "ابتدا مقصد انتشار را انتخاب کن.");
@@ -786,6 +792,7 @@ async function handleCallback(env, query) {
         destinations: selectedDestinations,
         destination: selectedDestinations[0].channel,
         linkKeyboard: draft.linkKeyboard,
+        linkSourceMessage: draft.linkSourceMessage,
         day: draft.day,
         persianLabel: draft.persianLabel,
         hour: draft.hour,
@@ -1146,12 +1153,11 @@ export default {
         const results = [];
         for (const destination of destinations) {
           try {
-            await tg(env, "copyMessage", {
+            await copyMessageWithLinkButtons(env, {
               chat_id: destination.channel,
               from_chat_id: job.sourceChat,
               message_id: job.sourceMessage,
-              ...(job.linkKeyboard ? { reply_markup: job.linkKeyboard } : {})
-            });
+            }, job.linkSourceMessage, job.linkKeyboard);
             results.push(destination.index);
           } catch (publishError) {
             console.error("Scheduled publish failed for destination", destination.index, publishError);
