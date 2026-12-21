@@ -388,12 +388,16 @@ function persianWeekKeyboard(anchor) {
 }
 
 function scheduleDestinationKeyboard(channels) {
-  const rows = channels.map(({ index }) => [{
-    text: "📌 لینکدونی " + index,
-    callback_data: "schedule_dest:" + index
-  }]);
-  rows.push([{ text: "🚀 همه لینکدونی‌ها", callback_data: "schedule_dest:all" }]);
-  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
+  const rows = [];
+  for (let i = 0; i < channels.length; i += 2) {
+    rows.push(channels.slice(i, i + 2).map(({ index }) => ({
+      text: "📌 " + index,
+      callback_data: "schedule_dest:" + index,
+      style: "primary"
+    })));
+  }
+  rows.push([{ text: "🚀 همه لینکدونی‌ها", callback_data: "schedule_dest:all", style: "success" }]);
+  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel", style: "danger" }]);
   return { inline_keyboard: rows };
 }
 
