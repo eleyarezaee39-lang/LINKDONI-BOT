@@ -387,6 +387,16 @@ function persianWeekKeyboard(anchor) {
   return { inline_keyboard: rows };
 }
 
+function scheduleDestinationKeyboard(channels) {
+  const rows = channels.map(({ index }) => [{
+    text: "📌 لینکدونی " + index,
+    callback_data: "schedule_dest:" + index
+  }]);
+  rows.push([{ text: "🚀 همه لینکدونی‌ها", callback_data: "schedule_dest:all" }]);
+  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
+  return { inline_keyboard: rows };
+}
+
 function scheduleYearKeyboard(year) {
   const start = Math.floor(year / 12) * 12;
   const rows = [];
@@ -522,25 +532,21 @@ async function handleCallback(env, query) {
       await answerCallback(env, query.id, "زمان‌بندی فقط در گفت‌وگوی خصوصی با ربات انجام می‌شود.");
       return;
     }
-    const destination = await getChannel(env, 1);
-    if (!destination) {
-      await answerCallback(env, query.id, "ابتدا لینکدونی شماره ۱ را تنظیم کن.");
+    const configuredChannels = await getChannels(env);
+    if (!configuredChannels.length) {
+      await answerCallback(env, query.id, "ابتدا حداقل یک لینکدونی تنظیم کن.");
       return;
     }
-    const today = new Date(Date.now() + IRAN_OFFSET_MS);
-    const anchor = gregorianIso(today);
     const sourcePreview = query.message;
     const draft = {
       sourceChat: scheduleStart[1],
       sourceMessage: Number(scheduleStart[2]),
-      destination: destination,
       linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary")
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
-    const currentJalaliYear = jalaliDateParts(today).year;
-    await answerCallback(env, query.id, "ابتدا سال انتشار را خودت انتخاب کن.");
-    await sendText(env, id, "📆 سال انتشار را به‌صورت دستی انتخاب کن:", {
-      reply_markup: scheduleYearKeyboard(currentJalaliYear)
+    await answerCallback(env, query.id, "ابتدا مقصد انتشار را انتخاب کن.");
+    await sendText(env, id, "📌 پست زمان‌بندی‌شده در کدام لینکدونی ثبت شود؟", {
+      reply_markup: scheduleDestinationKeyboard(configuredChannels)
     });
     return;
   }
@@ -568,6 +574,26 @@ async function handleCallback(env, query) {
       return;
     }
     const draft = JSON.parse(draftRaw);
+    const destinationMatch = data.match(/^schedule_dest:(all|[1-5])$/);
+    if (destinationMatch) {
+      const configured = await getChannels(env);
+      const selected = destinationMatch[1] === "all"
+        ? configured
+        : configured.filter((item) => item.index === Number(destinationMatch[1]));
+      if (!selected.length) {
+        await answerCallback(env, query.id, "این لینکدونی تنظیم نشده است.");
+        return;
+      }
+      draft.destinations = selected;
+      await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
+      const today = new Date(Date.now() + IRAN_OFFSET_MS);
+      const currentJalaliYear = jalaliDateParts(today).year;
+      const label = selected.length === 1 ? "لینکدونی " + selected[0].index : "همه لینکدونی‌ها";
+      await answerCallback(env, query.id, "مقصد انتخاب شد: " + label);
+      await editScheduleMessage(env, query, "📆 مقصد: " + label + "\nحالا سال انتشار را به‌صورت دستی انتخاب کن:", scheduleYearKeyboard(currentJalaliYear));
+      return;
+    }
+
     const monthMatch = data.match(/^schedule_month:(\d{4}-\d{2}-\d{2})$/);
     const weekMatch = data.match(/^schedule_week:(\d{4}-\d{2}-\d{2})$/);
     const yearsMatch = data.match(/^schedule_years:(\d{1,4})$/);
@@ -647,7 +673,7 @@ async function handleCallback(env, query) {
       await editScheduleMessage(env, query,
         "📋 تأیید زمان‌بندی\n\n📅 " + draft.persianLabel +
         "\n⏰ " + draft.hour + ":" + draft.minute + " به وقت ایران" +
-        "\n📌 مقصد: لینکدونی شماره ۱\n\nانتشار را تأیید می‌کنی؟",
+        "\n📌 مقصد: " + (draft.destinations.length === 1 ? "لینکدونی " + draft.destinations[0].index : "همه لینکدونی‌ها") + "\n\nانتشار را تأیید می‌کنی؟",
         { inline_keyboard: [
           [{ text: "✅ تأیید و ثبت زمان‌بندی", callback_data: "schedule_confirm" }],
           [{ text: "↩️ تغییر ساعت", callback_data: "schedule_back_hours" }],
@@ -673,16 +699,21 @@ async function handleCallback(env, query) {
       return;
     }
     if (data === "schedule_confirm") {
-      const currentDestination = await getChannel(env, 1);
-      if (!currentDestination) {
-        await answerCallback(env, query.id, "لینکدونی شماره ۱ تنظیم نشده است.");
+      const configured = await getChannels(env);
+      const selectedDestinations = (draft.destinations || []).filter((item) =>
+        configured.some((current) => current.index === item.index && current.channel === item.channel)
+      );
+      if (!selectedDestinations.length) {
+        await answerCallback(env, query.id, "لینکدونی انتخاب‌شده دیگر تنظیم نیست؛ دوباره مقصد را انتخاب کن.");
+        await editScheduleMessage(env, query, "📌 مقصد انتشار را انتخاب کن:", scheduleDestinationKeyboard(configured));
         return;
       }
       const jobId = crypto.randomUUID();
       const job = {
         sourceChat: draft.sourceChat,
         sourceMessage: draft.sourceMessage,
-        destination: currentDestination,
+        destinations: selectedDestinations,
+        destination: selectedDestinations[0].channel,
         linkKeyboard: draft.linkKeyboard,
         day: draft.day,
         persianLabel: draft.persianLabel,
@@ -696,7 +727,7 @@ async function handleCallback(env, query) {
       await answerCallback(env, query.id, "زمان‌بندی ثبت شد.");
       await editScheduleMessage(env, query,
         "✅ زمان‌بندی با موفقیت ثبت شد.\n📅 " + job.persianLabel +
-        "\n⏰ " + job.hour + ":" + job.minute + " به وقت ایران\n📌 لینکدونی شماره ۱",
+        "\n⏰ " + job.hour + ":" + job.minute + " به وقت ایران\n📌 مقصد: " + (selectedDestinations.length === 1 ? "لینکدونی " + selectedDestinations[0].index : "همه لینکدونی‌ها"),
         { inline_keyboard: [] });
       return;
     }
@@ -1003,15 +1034,28 @@ export default {
       job.status = "processing";
       await env.LINKDONI_KV.put(key, JSON.stringify(job));
       try {
-        await tg(env, "copyMessage", {
-          chat_id: job.destination,
-          from_chat_id: job.sourceChat,
-          message_id: job.sourceMessage,
-          ...(job.linkKeyboard ? { reply_markup: job.linkKeyboard } : {})
-        });
-        job.status = "done";
+        const destinations = Array.isArray(job.destinations) && job.destinations.length
+          ? job.destinations
+          : [{ index: 1, channel: job.destination }];
+        const results = [];
+        for (const destination of destinations) {
+          try {
+            await tg(env, "copyMessage", {
+              chat_id: destination.channel,
+              from_chat_id: job.sourceChat,
+              message_id: job.sourceMessage,
+              ...(job.linkKeyboard ? { reply_markup: job.linkKeyboard } : {})
+            });
+            results.push(destination.index);
+          } catch (publishError) {
+            console.error("Scheduled publish failed for destination", destination.index, publishError);
+          }
+        }
+        if (!results.length) throw new Error("Scheduled publish failed for all destinations");
+        job.status = results.length === destinations.length ? "done" : "partial";
         job.publishedAt = Date.now();
-        await notifyAdmins(env, "✅ انتشار زمان‌بندی‌شده انجام شد.\n" + job.persianLabel + " ساعت " + job.hour + ":" + job.minute);
+        job.publishedDestinations = results;
+        await notifyAdmins(env, "✅ انتشار زمان‌بندی‌شده انجام شد در لینکدونی‌های: " + results.join("، ") + "\n" + job.persianLabel + " ساعت " + job.hour + ":" + job.minute);
       } catch (error) {
         console.error("Scheduled publish failed", key, error);
         job.status = "pending";
