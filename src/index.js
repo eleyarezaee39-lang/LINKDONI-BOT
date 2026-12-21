@@ -573,32 +573,54 @@ const ADMIN_AI_MODES = {
   tone: "بازنویسی با لحن درخواستی کاربر",
   analyze: "تحلیل حرفه‌ای پست از نظر قلاب شروع، وضوح پیام، مخاطب هدف، جذابیت، دعوت به اقدام و قابلیت جست‌وجو؛ همراه با پیشنهادهای اجرایی",
   strategy: "طراحی استراتژی محتوایی عملی و تقویم انتشار متناسب با هدف، مخاطب و منابع مدیر",
-  quality: "ارزیابی انتقادی متن، شناسایی ایرادها و ارائه نسخه اصلاح‌شده و آماده انتشار"
+  quality: "ارزیابی انتقادی متن، شناسایی ایرادها و ارائه نسخه اصلاح‌شده و آماده انتشار",
+  hook: "ساخت چند قلاب قدرتمند برای شروع پست با توجه به موضوع و مخاطب؛ بدون اغراق یا وعده دروغ",
+  audience: "شناخت مخاطب هدف، نیازها، دغدغه‌ها، انگیزه‌ها و پیشنهاد زاویه مناسب محتوا",
+  cta: "طراحی دعوت به اقدام روشن و متناسب با هدف پست، با چند گزینه کوتاه و طبیعی",
+  calendar: "ساخت تقویم محتوایی اجرایی با موضوع، قالب، هدف و زمان پیشنهادی؛ بدون ادعای انتشار خودکار",
+  seo: "ممیزی سئوی متن و قابلیت جست‌وجو؛ بررسی کلیدواژه، عنوان، هشتگ، خوانایی و پیشنهاد اصلاح",
+  repurpose: "تبدیل یک محتوای اصلی به چند قالب متفاوت مانند پست کوتاه، کپشن، استوری و پیام تبلیغاتی",
+  brand: "تعریف لحن و هویت نوشتاری برند و ارائه راهنمای ثابت برای یکدست‌سازی محتوا",
+  campaign: "طراحی کمپین محتوایی مرحله‌ای با هدف، پیام اصلی، ایده پست‌ها و شاخص‌های سنجش"
 };
 
-function adminAIKeyboard() {
-  const rows = [
+function adminAIKeyboard(group = "root") {
+  const groups = {
+    writing: [["✍️ ویرایش متن", "edit"], ["♻️ بازنویسی", "rewrite"], ["🔤 اصلاح نگارشی", "grammar"], ["🎭 تغییر لحن", "tone"], ["🌍 ترجمه", "translate"], ["📌 خلاصه‌سازی", "summarize"]],
+    growth: [["🪝 قلاب شروع پست", "hook"], ["🎯 شناخت مخاطب", "audience"], ["📣 دعوت به اقدام (CTA)", "cta"], ["#️⃣ هشتگ‌ساز", "hashtag"], ["🔎 ممیزی سئو", "seo"], ["📈 استراتژی محتوا", "strategy"]],
+    creation: [["📝 کپشن‌ساز", "caption"], ["🎯 عنوان‌ساز", "title"], ["💡 ایده‌پرداز", "ideas"], ["📣 متن تبلیغاتی", "ad"], ["🗓 تقویم محتوا", "calendar"], ["♻️ تبدیل محتوا", "repurpose"], ["🏷 هویت نوشتاری برند", "brand"], ["🚀 طراحی کمپین", "campaign"]],
+    review: [["🔎 تحلیل حرفه‌ای پست", "analyze"], ["🛡 کنترل کیفیت متن", "quality"]]
+  };
+  if (group !== "root" && groups[group]) {
+    const rows = groups[group].map(([label, mode]) => [{ text: label, callback_data: "admin_ai_mode:" + mode }]);
+    rows.push([{ text: "⬅️ بازگشت به دسته‌بندی‌ها", callback_data: "admin_ai_group:root" }]);
+    return adminStyledKeyboard({ inline_keyboard: rows });
+  }
+  return adminStyledKeyboard({ inline_keyboard: [
     [{ text: "💬 گفت‌وگوی آزاد", callback_data: "admin_ai_mode:chat" }],
-    [{ text: "✍️ ویرایش متن", callback_data: "admin_ai_mode:edit" }, { text: "♻️ بازنویسی", callback_data: "admin_ai_mode:rewrite" }],
-    [{ text: "📝 کپشن‌ساز", callback_data: "admin_ai_mode:caption" }, { text: "🎯 عنوان‌ساز", callback_data: "admin_ai_mode:title" }],
-    [{ text: "#️⃣ هشتگ‌ساز", callback_data: "admin_ai_mode:hashtag" }, { text: "🌍 مترجم", callback_data: "admin_ai_mode:translate" }],
-    [{ text: "📌 خلاصه‌ساز", callback_data: "admin_ai_mode:summarize" }, { text: "💡 ایده‌پرداز", callback_data: "admin_ai_mode:ideas" }],
-    [{ text: "📣 متن تبلیغاتی", callback_data: "admin_ai_mode:ad" }, { text: "🔤 اصلاح نگارشی", callback_data: "admin_ai_mode:grammar" }],
-    [{ text: "🎭 تغییر لحن", callback_data: "admin_ai_mode:tone" }],
-    [{ text: "🔎 تحلیل حرفه‌ای پست", callback_data: "admin_ai_mode:analyze" }, { text: "📈 استراتژی محتوا", callback_data: "admin_ai_mode:strategy" }],
-    [{ text: "🛡 کنترل کیفیت متن", callback_data: "admin_ai_mode:quality" }],
+    [{ text: "✍️ نوشتن و ویرایش ▾", callback_data: "admin_ai_group:writing" }],
+    [{ text: "📈 رشد، سئو و جذب مخاطب ▾", callback_data: "admin_ai_group:growth" }],
+    [{ text: "💡 تولید محتوا و کمپین ▾", callback_data: "admin_ai_group:creation" }],
+    [{ text: "🧪 تحلیل و کنترل کیفیت ▾", callback_data: "admin_ai_group:review" }],
     [{ text: "📚 راهنمای دستیار", callback_data: "admin_ai_help" }],
-    [{ text: "🧠 پاک‌کردن حافظه دستیار", callback_data: "admin_ai_memory_clear", style: "danger" }],
+    [{ text: "🧠 پاک‌کردن حافظه", callback_data: "admin_ai_memory_clear", style: "danger" }],
     [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }],
-    [{ text: "↩️ بازگشت به پنل اصلی ربات", callback_data: "admin_ai_admin_panel" }]
-  ];
-  return adminStyledKeyboard({ inline_keyboard: rows });
+    [{ text: "↩️ پنل اصلی ربات", callback_data: "admin_ai_admin_panel" }]
+  ] });
 }
 
-async function sendAdminAIPanel(env, adminId, chatId = adminId) {
-  await sendText(env, chatId,
-    "🤖 پنل هوشمند مدیران\n\nیکی از ابزارها را انتخاب کن یا گفت‌وگوی آزاد را بزن. بعد متن یا درخواستت را ارسال کن.\n\n🧠 حافظه گفتگوهای اخیر مدیر\n🔎 تحلیل و کنترل کیفیت محتوا\n📈 استراتژی و برنامه‌ریزی محتوا\n🤖 مدل Llama 3.3 70B\n🔒 دسترسی فقط برای مدیران",
-    { reply_markup: adminAIKeyboard() });
+async function sendAdminAIPanel(env, adminId, chatId = adminId, query = null, group = "root") {
+  const text = "🤖 دستیار هوشمند مدیران\\n\\nیک دسته را باز کن و ابزار دلخواهت را انتخاب کن. سپس درخواست یا متن را بفرست.\\n\\n🔒 فقط مدیران | 🧠 حافظه گفتگو | مدل Llama 3.3 70B";
+  if (query?.message) {
+    return tg(env, "editMessageText", {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      text,
+      reply_markup: adminAIKeyboard(group),
+      disable_web_page_preview: true
+    });
+  }
+  return sendText(env, chatId, text, { reply_markup: adminAIKeyboard(group) });
 }
 
 async function askAdminAI(env, prompt, mode = "chat", history = [], memory = []) {
@@ -668,7 +690,24 @@ async function handleCallback(env, query) {
     await env.LINKDONI_KV.put("admin_ai_task:" + id, "chat");
     await env.LINKDONI_KV.delete("admin_ai_history:" + id);
     await answerCallback(env, query.id, "پنل هوشمند فعال شد.");
-    await sendAdminAIPanel(env, id);
+    await sendAdminAIPanel(env, id, id, query);
+    return;
+  }
+
+  const aiGroupMatch = data.match(/^admin_ai_group:(root|writing|growth|creation|review)$/);
+  if (aiGroupMatch) {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "این بخش فقط برای مدیران است.");
+      return;
+    }
+    await answerCallback(env, query.id, "دسته‌بندی ابزارها");
+    await tg(env, "editMessageText", {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      text: "🤖 دستیار هوشمند مدیران\\n\\n" + (aiGroupMatch[1] === "root" ? "یک دسته را انتخاب کن." : "ابزار موردنظرت را انتخاب کن؛ سپس متن یا درخواستت را بفرست."),
+      reply_markup: adminAIKeyboard(aiGroupMatch[1]),
+      disable_web_page_preview: true
+    });
     return;
   }
 
@@ -678,8 +717,12 @@ async function handleCallback(env, query) {
       return;
     }
     await answerCallback(env, query.id, "راهنمای دستیار هوشمند");
-    await sendText(env, id, "📚 راهنمای دستیار هوشمند مدیران\\n\\n۱) یکی از ابزارهای شیشه‌ای را انتخاب کن.\\n۲) متن یا درخواستت را ارسال کن.\\n۳) پاسخ را بررسی کن و در صورت نیاز درخواست اصلاح بده.\\n\\n🔎 تحلیل پست: بررسی جذابیت و نقاط ضعف.\\n📈 استراتژی محتوا: پیشنهاد برنامه انتشار.\\n🛡 کنترل کیفیت: بررسی و اصلاح متن.\\n🧠 حافظه: استفاده از زمینه گفتگوهای قبلی تا ۳۰ روز؛ با دکمه پاک‌کردن حافظه قابل حذف است.\\n\\nدستیار خودش پست منتشر نمی‌کند و زمان‌بندی یا تنظیمات ربات را تغییر نمی‌دهد.", {
-      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "↩️ بازگشت به پنل اصلی", callback_data: "admin_ai_admin_panel" }]] })
+    await tg(env, "editMessageText", {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      text: "📚 راهنمای دستیار هوشمند\\n\\n۱) دسته موردنظر را باز کن.\\n۲) ابزار را انتخاب کن و متن یا درخواستت را بفرست.\\n۳) پاسخ را بررسی کن و در صورت نیاز اصلاح بخواه.\\n\\n🪝 قلاب و CTA: جذاب‌تر کردن شروع و پایان پست.\\n🎯 مخاطب و سئو: هدف‌گیری و بهینه‌سازی محتوا.\\n🗓 تقویم و کمپین: برنامه‌ریزی پیشنهادی.\\n♻️ بازتولید: تبدیل محتوا به قالب‌های دیگر.\\n🧠 حافظه گفتگو تا ۳۰ روز نگهداری می‌شود.\\n\\nدستیار فقط مشاور است؛ خودش منتشر نمی‌کند و تنظیمات یا زمان‌بندی را تغییر نمی‌دهد.",
+      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "⬅️ بازگشت به دستیار", callback_data: "admin_ai_home" }]] }),
+      disable_web_page_preview: true
     });
     return;
   }
@@ -691,8 +734,11 @@ async function handleCallback(env, query) {
     }
     await env.LINKDONI_KV.delete("admin_ai_memory:" + id);
     await answerCallback(env, query.id, "حافظه گفتگوهای قبلی پاک شد.");
-    await sendText(env, id, "🧠 حافظه بلندمدت دستیار پاک شد. تاریخچه کوتاه گفتگوی فعلی جداگانه نگهداری می‌شود.", {
-      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }]] })
+    await tg(env, "editMessageText", {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      text: "🧠 حافظه بلندمدت دستیار پاک شد. تاریخچه کوتاه گفتگوی فعلی جداگانه نگهداری می‌شود.",
+      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "⬅️ بازگشت به دستیار", callback_data: "admin_ai_home" }]] })
     });
     return;
   }
@@ -750,9 +796,13 @@ async function handleCallback(env, query) {
     await env.LINKDONI_KV.put("admin_ai_mode:" + id, "1");
     await env.LINKDONI_KV.put("admin_ai_task:" + id, aiModeMatch[1]);
     await env.LINKDONI_KV.delete("admin_ai_history:" + id);
-    await answerCallback(env, query.id, "ابزار انتخاب شد.");
-    await sendText(env, id, "✅ ابزار «" + aiModeMatch[1] + "» انتخاب شد.\nحالا متن یا درخواستت را بفرست.\n\nبرای تغییر ابزار یا بازگشت، از دکمه زیر استفاده کن.", {
-      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] })
+    await answerCallback(env, query.id, "ابزار انتخاب شد؛ درخواستت را بفرست.");
+    await tg(env, "editMessageText", {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      text: "✅ ابزار «" + aiModeMatch[1] + "» فعال شد.\n\nحالا متن یا درخواستت را در همین گفت‌وگو بفرست. برای تغییر ابزار از دکمه زیر استفاده کن.",
+      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 تغییر ابزار / بازگشت به دسته‌بندی‌ها", callback_data: "admin_ai_home" }], [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] }),
+      disable_web_page_preview: true
     });
     return;
   }
