@@ -156,7 +156,7 @@ async function askAdminAssistant(env, adminId, prompt) {
     { role: "user", content: prompt.slice(0, 6000) }
   ];
 
-  const response = await fetch(env.AI_API_URL || "https://api.openai.com/v1/chat/completions", {
+  let response;\n  try {\n    response = await fetch(env.AI_API_URL || "https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
       "Authorization": "Bearer " + env.AI_API_KEY,
@@ -1067,7 +1067,7 @@ async function handleMessage(env, message) {
   if (admin && text.startsWith("/ask")) {
     const prompt = text.replace(/^\/ask(?:@\w+)?\s*/i, "").trim();
     if (!prompt) {
-      await sendText(env, chatId, "🧠 برای پرسیدن سؤال بنویس:\\n/ask سوالت درباره مدیریت یا عملکرد ربات");
+      await sendText(env, chatId, "🧠 برای پرسیدن سؤال بنویس:\n/ask سوالت درباره مدیریت یا عملکرد ربات");
       return;
     }
     await sendText(env, chatId, "🧠 در حال بررسی سؤال...");
