@@ -715,6 +715,42 @@ async function handleCallback(env, query) {
     return;
   }
 
+  if (data === "ultra_health") {
+    const channels = await getChannels(env);
+    const pending = (await listAllKeys(env, "schedule:")).length;
+    const cronRaw = await env.LINKDONI_KV.get("ultra_cron_heartbeat");
+    let cronLabel = "هنوز ثبت نشده";
+    if (cronRaw) {
+      const age = Math.max(0, Date.now() - Number(cronRaw));
+      cronLabel = age < 120000 ? "فعال در دو دقیقه اخیر" : "آخرین اجرا: " + new Date(Number(cronRaw)).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" });
+    }
+    const checks = [
+      "🗄 ذخیره‌سازی KV: " + (env.LINKDONI_KV ? "متصل" : "ناموجود"),
+      "🤖 سرویس AI: " + (env.AI && typeof env.AI.run === "function" ? "متصل" : "تنظیم نشده"),
+      "📡 مقصدهای فعال: " + channels.length + " از ۵",
+      "🕒 رکوردهای زمان‌بندی: " + pending,
+      "⏱ وضعیت Cron: " + cronLabel
+    ];
+    await answerCallback(env, query.id, "بررسی سلامت انجام شد.");
+    await editPanelMessage(env, query, "🛡 سلامت سیستم | ULTRA\n\n" + checks.join("\n") + "\n\nتوجه: این بررسی اتصال تنظیمات و آخرین اجرای Cron را نشان می‌دهد؛ تست ارسال واقعی به کانال انجام نمی‌دهد.", {
+      inline_keyboard: [[{ text: "🔄 بررسی دوباره", callback_data: "ultra_health" }], [{ text: "↩️ مرکز ULTRA", callback_data: "ultra_dashboard" }]]
+    });
+    return;
+  }
+
+  if (data === "ultra_activity") {
+    let events = [];
+    try { events = JSON.parse((await env.LINKDONI_KV.get("ultra_events")) || "[]"); } catch {}
+    const lines = events.slice(-20).reverse().map((event) =>
+      "• " + new Date(event.at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) + "\n  " + String(event.text || event.type || "فعالیت").slice(0, 180)
+    );
+    await answerCallback(env, query.id, "گزارش فعالیت‌ها");
+    await editPanelMessage(env, query, "🧾 دفتر رویدادهای ULTRA\n\n" + (lines.join("\n\n") || "هنوز رویدادی ثبت نشده است.") + "\n\nحداکثر ۱۰۰ رویداد اخیر نگهداری می‌شود.", {
+      inline_keyboard: [[{ text: "🔄 تازه‌سازی", callback_data: "ultra_activity" }], [{ text: "↩️ مرکز ULTRA", callback_data: "ultra_dashboard" }]]
+    });
+    return;
+  }
+
   if (data === "ultra_dashboard") {
     const listed = await listAllKeys(env, "schedule:");
     const counts = { pending: 0, done: 0, partial: 0, failed: 0, processing: 0 };
@@ -732,7 +768,7 @@ async function handleCallback(env, query) {
     }
     const events = JSON.parse((await env.LINKDONI_KV.get("ultra_events")) || "[]");
     const recent = events.slice(-8).reverse().map((event) => "• " + new Date(event.at).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) + " — " + event.text).join("\n");
-    const rows = [...retryRows.slice(0, 8), [{ text: "🔄 به‌روزرسانی گزارش", callback_data: "ultra_dashboard" }], [{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]];
+    const rows = [...retryRows.slice(0, 8), [{ text: "🛡 سلامت سیستم", callback_data: "ultra_health" }, { text: "🧾 دفتر رویدادها", callback_data: "ultra_activity" }], [{ text: "🔄 به‌روزرسانی گزارش", callback_data: "ultra_dashboard" }], [{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]];
     await answerCallback(env, query.id, "گزارش ULTRA آماده شد.");
     await editPanelMessage(env, query,
       "🚀 مرکز فرماندهی LINKDONI X ULTRA\n\n📊 وضعیت انتشارها\n🕒 در انتظار: " + counts.pending + "\n✅ موفق: " + counts.done + "\n⚠️ ناقص: " + counts.partial + "\n❌ ناموفق: " + counts.failed + "\n⚙️ در حال پردازش: " + counts.processing + "\n\n🧾 آخرین فعالیت‌ها\n" + (recent || "هنوز فعالیتی ثبت نشده است.") + "\n\nبرای مقصدهای ناموفق، دکمه تلاش مجدد را بزن.",
@@ -1455,6 +1491,7 @@ async function handleMessage(env, message) {
 
 export default {
   async scheduled(controller, env, ctx) {
+    try { await env.LINKDONI_KV.put("ultra_cron_heartbeat", String(Date.now()), { expirationTtl: 60 * 60 * 24 * 7 }); } catch (error) { console.error("ULTRA heartbeat failed", error); }
     const listedKeys = await listAllKeys(env, "schedule:");
     for (const item of listedKeys) {
       const key = item.name;
