@@ -25,8 +25,25 @@ async function tg(env, method, payload) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const data = await response.json();
-  if (!data.ok) throw new Error(data.description || "Telegram API error");
+  let data;
+  try { data = await response.json(); }
+  catch { throw new Error("Telegram returned an unreadable response (HTTP " + response.status + ")"); }
+  if (!response.ok || !data.ok) {
+    const error = new Error(data.description || "Telegram API error (HTTP " + response.status + ")");
+    error.errorCode = Number(data.error_code || response.status);
+    error.retryAfter = Number(data.parameters?.retry_after || 0);
+    if (error.errorCode === 429) {
+      try {
+        await recordUltraEvent(env, {
+          type: "telegram_rate_limit",
+          method,
+          retryAfter: error.retryAfter,
+          text: "تلگرام محدودیت سرعت اعمال کرد؛ retry_after=" + (error.retryAfter || "نامشخص") + " ثانیه"
+        });
+      } catch {}
+    }
+    throw error;
+  }
   return data.result;
 }
 
@@ -123,6 +140,16 @@ async function recordUltraEvent(env, event) {
   } catch (error) {
     console.error("ULTRA event log failed", error);
   }
+}
+
+function retryDelayMs(error, fallbackMs) {
+  const retryAfter = Number(error?.retryAfter || 0);
+  if (retryAfter > 0) return Math.min(24 * 60 * 60 * 1000, retryAfter * 1000 + 1000);
+  return fallbackMs;
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function listAllKeys(env, prefix) {
@@ -1438,6 +1465,7 @@ async function handleCallback(env, query) {
   const buttonStyle = (await env.LINKDONI_KV.get("link_button_style")) || "primary";
   const linkKeyboard = groupLinkKeyboard(query.message, buttonStyle);
   const publishedDestinations = [];
+  let retryAfterSeconds = 0;
   for (const destination of uniqueSelected) {
     try {
       await copyMessageWithLinkButtons(env, {
@@ -1447,8 +1475,10 @@ async function handleCallback(env, query) {
       }, query.message, linkKeyboard);
       publishedDestinations.push(destination.index);
     } catch (error) {
+      retryAfterSeconds = Math.max(retryAfterSeconds, Number(error?.retryAfter || 0));
       console.error("Publish failed for destination", destination.index, error);
     }
+    if (uniqueSelected.length > 1) await wait(1100);
   }
   const failedDestinations = uniqueSelected.filter((destination) => !publishedDestinations.includes(destination.index));
   let recoveryJobId = null;
@@ -1469,9 +1499,10 @@ async function handleCallback(env, query) {
       persianLabel: "انتشار فوری",
       hour: "--",
       minute: "--",
-      dueAt: Date.now(),
+      dueAt: Date.now() + (retryAfterSeconds ? retryAfterSeconds * 1000 + 1000 : 0),
       status: "partial",
       attempts: 0,
+      lastError: retryAfterSeconds ? "Telegram 429; retry_after=" + retryAfterSeconds + "s" : null,
       publishedDestinations,
       failedDestinations: failedDestinations.map((destination) => destination.index),
       createdAt: Date.now(),
@@ -1745,7 +1776,7 @@ async function handleMessage(env, message) {
       message.animation?.file_unique_id || message.audio?.file_unique_id ||
       message.voice?.file_unique_id || "";
     const fingerprintSource = [message.text || "", message.caption || "", media].join("|")
-      .toLowerCase().replace(/\\s+/g, " ").trim();
+      .toLowerCase().replace(/\s+/g, " ").trim();
     let fingerprint = 2166136261;
     for (let i = 0; i < fingerprintSource.length; i++) {
       fingerprint ^= fingerprintSource.charCodeAt(i);
@@ -1821,6 +1852,7 @@ export default {
           ? allDestinations.filter((destination) => retryTargets.has(destination.index))
           : allDestinations;
         const results = [];
+        let retryAfterSeconds = 0;
         for (const destination of destinations) {
           try {
             await copyMessageWithLinkButtons(env, {
@@ -1830,10 +1862,16 @@ export default {
             }, job.linkSourceMessage, job.linkKeyboard);
             results.push(destination.index);
           } catch (publishError) {
+            retryAfterSeconds = Math.max(retryAfterSeconds, Number(publishError?.retryAfter || 0));
             console.error("Scheduled publish failed for destination", destination.index, publishError);
           }
+          if (destinations.length > 1) await wait(1100);
         }
-        if (!results.length) throw new Error("Scheduled publish failed for all selected destinations");
+        if (!results.length) {
+          const failed = new Error("Scheduled publish failed for all selected destinations");
+          failed.retryAfter = retryAfterSeconds;
+          throw failed;
+        }
         const previouslyPublished = Array.isArray(job.publishedDestinations) ? job.publishedDestinations : [];
         const publishedDestinations = [...new Set([...previouslyPublished, ...results])];
         const failedDestinations = allDestinations.filter((destination) => !publishedDestinations.includes(destination.index));
@@ -1870,8 +1908,12 @@ export default {
           await notifyAdmins(env, "❌ انتشار زمان‌بندی‌شده پس از " + maxAttempts + " تلاش ناموفق ماند. شناسه: " + key.slice(9) + "\nخطا: " + job.lastError.slice(0, 180) + "\nاز مرکز ULTRA می‌توانی تلاش مجدد دستی انجام بدهی.");
         } else {
           job.status = "pending";
-          const delayMs = Math.min(60 * 60 * 1000, 60 * 1000 * Math.pow(2, Math.max(0, Number(job.attempts || 1) - 1)));
+          const fallbackDelayMs = Math.min(60 * 60 * 1000, 60 * 1000 * Math.pow(2, Math.max(0, Number(job.attempts || 1) - 1)));
+          const delayMs = retryDelayMs(error, fallbackDelayMs);
           job.dueAt = Date.now() + delayMs;
+          if (Number(error?.retryAfter || 0) > 0) {
+            job.lastError = "Telegram 429; retry_after=" + error.retryAfter + "s";
+          }
           await notifyAdmins(env, "⚠️ انتشار زمان‌بندی‌شده ناموفق بود؛ تلاش خودکار بعدی حدود " + Math.ceil(delayMs / 60000) + " دقیقه دیگر انجام می‌شود. تلاش " + job.attempts + " از " + maxAttempts + ".");
         }
         await recordUltraEvent(env, { type: "scheduled_error", text: "خطا در انتشار زمان‌بندی‌شده: " + job.lastError.slice(0, 120) });
