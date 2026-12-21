@@ -550,7 +550,7 @@ async function sendScheduleCalendar(env, adminId, anchor) {
 
 async function askAdminAI(env, prompt) {
   if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding AI is not configured");
-  const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+  const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", {
     messages: [
       { role: "system", content: "تو دستیار فارسی‌زبان مدیران ربات لینکدونی هستی. در ویرایش متن، کپشن، عنوان، هشتگ و ترجمه کمک کن. کوتاه و دقیق پاسخ بده. هیچ‌وقت ادعا نکن پستی منتشر یا زمان‌بندی کرده‌ای. تو اجازه اجرای دستورها یا تغییر تنظیمات ربات را نداری." },
       { role: "user", content: prompt }
