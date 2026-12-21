@@ -148,43 +148,7 @@ function mainMenuKeyboard() {
   });
 }
 
-
-// LINKDONI_X_ULTRA_ISOLATED_V1
-async function ultraLog(env, type, details = {}) {
-  const key = "ultra_log:" + Date.now() + ":" + crypto.randomUUID();
-  await env.LINKDONI_KV.put(key, JSON.stringify({ type, details, at: Date.now() }));
-}
-async function ultraStatsText(env) {
-  const keys = await listAllKeys(env, "ultra_log:");
-  const events = [];
-  for (const item of keys.slice(-200)) {
-    const raw = await env.LINKDONI_KV.get(item.name);
-    if (!raw) continue;
-    try { events.push(JSON.parse(raw)); } catch {}
-  }
-  const published = events.filter((x) => x.type === "published").length;
-  const scheduled = events.filter((x) => x.type === "scheduled").length;
-  const failed = events.filter((x) => x.type === "publish_failed").length;
-  return "📈 گزارش LINKDONI X ULTRA\\n\\n✅ انتشارهای موفق ثبت‌شده: " + published +
-    "\\n🕒 زمان‌بندی‌های ثبت‌شده: " + scheduled +
-    "\\n⚠️ خطاهای ثبت‌شده: " + failed +
-    "\\n🧾 رویدادهای اخیر: " + events.length +
-    "\\n\\nاین آمار از زمان فعال‌شدن گزارش‌گیری محاسبه می‌شود.";
-}
-async function ultraAskAI(env, prompt) {
-  if (!env.AI || typeof env.AI.run !== "function") {
-    throw new Error("AI binding is not configured");
-  }
-  const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-    messages: [
-      { role: "system", content: "تو دستیار فارسی‌زبان مدیر ربات تلگرام LINKDONI X هستی. فقط در نگارش، ویرایش، خلاصه‌سازی، عنوان‌سازی، هشتگ و ترجمه محتوا کمک کن. هیچ اقدامی روی ربات یا انتشار پست انجام نده. پاسخ را فارسی و کاربردی بده." },
-      { role: "user", content: String(prompt).slice(0, 6000) }
-    ],
-    max_tokens: 700
-  });
-  return result?.response || result?.result || "پاسخی دریافت نشد.";
-}
-\nfunction panelKeyboard() {
+function panelKeyboard() {
   return adminStyledKeyboard({
     inline_keyboard: [
       [
@@ -196,8 +160,6 @@ async function ultraAskAI(env, prompt) {
         { text: "👥 کاربران مجاز", callback_data: "users" },
       ],
       [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
-      [{ text: "🤖 دستیار هوشمند مدیران", callback_data: "ultra_ai" }],
-      [{ text: "📈 آمار و گزارش فعالیت", callback_data: "ultra_stats" }],
       [{ text: "🗂 زمان‌بندی چند پست", callback_data: "batch_start" }],
       [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
     ],
@@ -618,23 +580,6 @@ async function handleCallback(env, query) {
     return;
   }
 
-  if (data === "ultra_ai") {
-    await env.LINKDONI_KV.put("ultra_ai_mode:" + id, "1");
-    await answerCallback(env, query.id, "دستیار هوشمند فعال شد.");
-    await sendText(env, id, env.AI
-      ? "🤖 دستیار هوشمند مدیران فعال شد.\\nمتن یا درخواستت را بفرست؛ می‌توانم ویرایش، عنوان‌سازی، کپشن، هشتگ و ترجمه انجام بدهم.\\nبرای خروج از حالت دستیار: /aistop"
-      : "🤖 بخش دستیار آماده است، اما اتصال هوش مصنوعی هنوز روی Worker تنظیم نشده است.\\nبرای فعال‌سازی، binding هوش مصنوعی Cloudflare با نام AI را به Worker اضافه کن.\\nاین بخش فقط برای مدیران قابل دسترسی است.",
-      { reply_markup: { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] } });
-    return;
-  }
-  if (data === "ultra_stats") {
-    await answerCallback(env, query.id, "گزارش در حال آماده‌سازی");
-    await editPanelMessage(env, query, await ultraStatsText(env), {
-      inline_keyboard: [[{ text: "🔄 بروزرسانی", callback_data: "ultra_stats" }], [{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]]
-    });
-    return;
-  }
-
   if (data === "batch_start") {
     if (query.message.chat.type !== "private") {
       await answerCallback(env, query.id, "این بخش فقط در گفت‌وگوی خصوصی با ربات فعال است.");
@@ -711,7 +656,7 @@ async function handleCallback(env, query) {
       if (!value) continue;
       try {
         const job = JSON.parse(value);
-        if (job.status === "pending" || (job.status === "partial" && Array.isArray(job.failedDestinations) && job.failedDestinations.length)) active.push({ id: item.name.slice(9), job });
+        if (job.status === "pending") active.push({ id: item.name.slice(9), job });
       } catch {}
     }
     await answerCallback(env, query.id, "فهرست زمان‌بندی‌ها");
@@ -720,9 +665,10 @@ async function handleCallback(env, query) {
         inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]]
       });
     } else {
-      const rows = active.slice(0, 20).flatMap((entry) => entry.job.status === "partial"
-        ? [[{ text: "🔁 تلاش مجدد ناموفق‌ها — " + entry.job.day + " " + entry.job.hour + ":" + entry.job.minute, callback_data: "schedule_retry_job:" + entry.id }]]
-        : [[{ text: "❌ لغو " + entry.job.day + " " + entry.job.hour + ":" + entry.job.minute, callback_data: "schedule_cancel_job:" + entry.id }]]);
+      const rows = active.slice(0, 20).map((entry) => [{
+        text: "❌ لغو " + entry.job.day + " " + entry.job.hour + ":" + entry.job.minute,
+        callback_data: "schedule_cancel_job:" + entry.id
+      }]);
       rows.push([{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]);
       await editPanelMessage(env, query,
         "🕒 زمان‌بندی‌های فعال (به وقت ایران):\n\n" +
@@ -730,7 +676,7 @@ async function handleCallback(env, query) {
           const destinations = Array.isArray(entry.job.destinations) && entry.job.destinations.length
             ? entry.job.destinations.map((destination) => "لینکدونی " + destination.index).join("، ")
             : "لینکدونی " + (entry.job.destinationIndex || 1);
-          return "• " + entry.job.persianLabel + " ساعت " + entry.job.hour + ":" + entry.job.minute + " — " + destinations + (entry.job.status === "partial" ? " (نیازمند تلاش مجدد)" : "");
+          return "• " + entry.job.persianLabel + " ساعت " + entry.job.hour + ":" + entry.job.minute + " — " + destinations;
         }).join("\n"),
         { inline_keyboard: rows });
     }
@@ -771,28 +717,6 @@ async function handleCallback(env, query) {
 
   if (data.startsWith("schedule_")) {
     const draftKey = "schedule_draft:" + id;
-    const retryJobMatch = data.match(/^schedule_retry_job:([a-z0-9-]+)$/i);
-    if (retryJobMatch) {
-      const key = "schedule:" + retryJobMatch[1];
-      const rawJob = await env.LINKDONI_KV.get(key);
-      if (!rawJob) { await answerCallback(env, query.id, "زمان‌بندی پیدا نشد."); return; }
-      const job = JSON.parse(rawJob);
-      if (job.status !== "partial" || !Array.isArray(job.failedDestinations) || !job.failedDestinations.length) {
-        await answerCallback(env, query.id, "مقصد ناموفقی برای تلاش مجدد وجود ندارد."); return;
-      }
-      const failed = job.failedDestinations;
-      job.destinations = (job.destinations || []).filter((destination) => failed.includes(destination.index));
-      if (!job.destinations.length) { await answerCallback(env, query.id, "فهرست مقصدهای ناموفق معتبر نیست."); return; }
-      job.status = "pending";
-      job.dueAt = Date.now();
-      job.retryOnlyFailed = true;
-      job.failedDestinations = [];
-      await env.LINKDONI_KV.put(key, JSON.stringify(job));
-      await ultraLog(env, "retry_requested", { jobId: retryJobMatch[1], destinations: failed });
-      await answerCallback(env, query.id, "تلاش مجدد برای مقصدهای ناموفق ثبت شد.");
-      await editScheduleMessage(env, query, "🔁 تلاش مجدد فقط برای لینکدونی‌های ناموفق ثبت شد.", { inline_keyboard: [] });
-      return;
-    }
     const draftRaw = await env.LINKDONI_KV.get(draftKey);
     const cancelJobMatch = data.match(/^schedule_cancel_job:([a-z0-9-]+)$/i);
     if (cancelJobMatch) {
@@ -984,7 +908,6 @@ async function handleCallback(env, query) {
         status: "pending"
       };
       await env.LINKDONI_KV.put(jobKey, JSON.stringify(job));
-      await ultraLog(env, "scheduled", { jobId, destinations: selectedDestinations.map((x) => x.index) });
       await markBatchItemScheduled(env, id, draft, jobId);
       await env.LINKDONI_KV.delete(draftKey);
       await answerCallback(env, query.id, "زمان‌بندی ثبت شد.");
@@ -1135,10 +1058,8 @@ async function handleCallback(env, query) {
       published++;
     } catch (error) {
       console.error("Publish failed for destination", destination.index, error);
-      await ultraLog(env, "publish_failed", { destination: destination.index, reason: String(error?.message || error).slice(0, 160) });
     }
   }
-  if (published) await ultraLog(env, "published", { count: published, destinations: uniqueSelected.map((x) => x.index) });
   await answerCallback(env, query.id, published === uniqueSelected.length
     ? "✅ انتشار با موفقیت انجام شد."
     : `⚠️ در ${published} مقصد از ${uniqueSelected.length} مقصد منتشر شد.`);
@@ -1161,27 +1082,6 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "سلام! 🌟\\nپیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
     } else {
       await sendText(env, chatId, "سلام! در حال حاضر اجازه استفاده از این ربات را نداری.\\nبرای مشاهده راهنما از دکمه پایین استفاده کن.", { reply_markup: mainMenuKeyboard() });
-    }
-    return;
-  }
-
-  if (text === "/aistop" && admin) {
-    await env.LINKDONI_KV.delete("ultra_ai_mode:" + userId);
-    await sendText(env, chatId, "✅ از حالت دستیار هوشمند خارج شدی.", { reply_markup: panelKeyboard() });
-    return;
-  }
-  if (admin && chatId === message.from.id && !text.startsWith("/") && await env.LINKDONI_KV.get("ultra_ai_mode:" + userId) === "1") {
-    if (!env.AI || typeof env.AI.run !== "function") {
-      await sendText(env, chatId, "اتصال هوش مصنوعی تنظیم نشده است. پس از افزودن binding با نام AI دوباره تلاش کن.");
-      return;
-    }
-    try {
-      const answer = await ultraAskAI(env, text || message.caption || "این محتوا را بهتر و حرفه‌ای‌تر کن.");
-      await sendText(env, chatId, "🤖 دستیار LINKDONI X\\n\\n" + answer);
-      await ultraLog(env, "ai_used", { admin: userId });
-    } catch (error) {
-      console.error("ULTRA AI failed", error);
-      await sendText(env, chatId, "⚠️ اجرای دستیار ناموفق بود. اتصال AI را بررسی کن.");
     }
     return;
   }
@@ -1384,8 +1284,6 @@ export default {
         job.processingAt = null;
         job.publishedDestinations = results;
         job.failedDestinations = failedDestinations.map((destination) => destination.index);
-        if (results.length) await ultraLog(env, "published", { count: results.length, destinations: results, scheduled: true });
-        if (failedDestinations.length) await ultraLog(env, "publish_failed", { destinations: failedDestinations.map((destination) => destination.index), scheduled: true });
         const timeLabel = job.persianLabel + " ساعت " + job.hour + ":" + job.minute;
         const successText = results.length ? "✅ موفق: لینکدونی‌های " + results.join("، ") : "✅ انتشار موفقی ثبت نشد.";
         const failureText = failedDestinations.length ? "\n❌ ناموفق: لینکدونی‌های " + failedDestinations.map((destination) => destination.index).join("، ") : "";
