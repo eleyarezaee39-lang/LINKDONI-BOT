@@ -436,8 +436,8 @@ function scheduleHourKeyboard() {
 
 function scheduleMinuteKeyboard(hour) {
   const rows = [];
-  for (let m = 0; m < 60; m += 10) {
-    rows.push(Array.from({ length: 10 }, (_, i) => {
+  for (let m = 0; m < 60; m += 6) {
+    rows.push(Array.from({ length: 6 }, (_, i) => {
       const minute = String(m + i).padStart(2, "0");
       return { text: minute, callback_data: "schedule_minute:" + minute };
     }));
