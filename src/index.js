@@ -128,52 +128,12 @@ function panelKeyboard() {
         { text: "🎨 رنگ دکمه‌ها", callback_data: "linkstyle" },
         { text: "👥 کاربران مجاز", callback_data: "users" },
       ],
-      [{ text: "🧠 دستیار هوشمند مدیران", callback_data: "ai_open" }],
       [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
       [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
     ],
   });
 }
 
-
-async function askAdminAssistant(env, adminId, prompt) {
-  if (!env.AI_API_KEY) {
-    return "⚙️ دستیار هوشمند هنوز به سرویس AI متصل نشده است. مدیر سرور باید Secret با نام AI_API_KEY را در Cloudflare تنظیم کند.";
-  }
-  const historyKey = "ai_history:" + adminId;
-  let history = [];
-  try {
-    history = JSON.parse((await env.LINKDONI_KV.get(historyKey)) || "[]");
-    if (!Array.isArray(history)) history = [];
-  } catch { history = []; }
-  const messages = [
-    { role: "system", content: "تو دستیار راهنمای مدیران LINKDONI-BOT هستی. فقط راهنمایی، آموزش و عیب‌یابی ارائه بده. هیچ ابزار یا اختیار اجرایی نداری و هرگز ادعا نکن تغییری انجام داده‌ای. به انتشار، زمان‌بندی، کانال‌ها، کاربران یا تنظیمات دسترسی نداری. برای هر اقدام فقط پیشنهاد بده و بگو اجرای آن منوط به تأیید و اقدام صریح مدیر است. پاسخ‌ها فارسی، دقیق و مختصر باشند." },
-    ...history.slice(-8),
-    { role: "user", content: prompt.slice(0, 6000) }
-  ];
-  let response;
-  try {
-    response = await fetch(env.AI_API_URL || "https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Authorization": "Bearer " + env.AI_API_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: env.AI_MODEL || "gpt-4o-mini", messages, temperature: 0.4, max_tokens: 900 })
-    });
-  } catch (error) {
-    console.error("Admin AI network error:", error);
-    return "⚠️ اتصال به سرویس هوش مصنوعی برقرار نشد؛ سایر قابلیت‌های ربات مستقل هستند.";
-  }
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 300);
-    console.error("Admin AI request failed:", response.status, detail);
-    return "⚠️ ارتباط با سرویس هوش مصنوعی ناموفق بود. تنظیم AI_API_KEY، مدل و اعتبار سرویس را بررسی کن.";
-  }
-  const result = await response.json();
-  const answer = result.choices?.[0]?.message?.content?.trim();
-  if (!answer) return "⚠️ پاسخ معتبری از سرویس هوش مصنوعی دریافت نشد.";
-  history = [...history, { role: "user", content: prompt.slice(0, 6000) }, { role: "assistant", content: answer }].slice(-10);
-  await env.LINKDONI_KV.put(historyKey, JSON.stringify(history));
-  return answer.slice(0, 3900);
-}
 
 function adminHelpText() {
   return [
@@ -812,27 +772,6 @@ async function handleCallback(env, query) {
   }
 
 
-  if (data === "ai_open") {
-    await answerCallback(env, query.id, "دستیار اختصاصی مدیران");
-    await editPanelMessage(env, query,
-      "🧠 دستیار هوشمند مدیران\n\nبرای دریافت راهنمایی، پیام خود را با دستور زیر بفرست:\n/ask سوال یا درخواستت\n\nاین دستیار فقط مشاوره می‌دهد؛ به دستورات، انتشار، زمان‌بندی و تنظیمات ربات دسترسی اجرایی ندارد و هیچ اقدامی انجام نمی‌دهد.",
-      { inline_keyboard: [
-        [{ text: "🧹 پاک‌کردن گفت‌وگو", callback_data: "ai_clear" }],
-        [{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]
-      ] }
-    );
-    return;
-  }
-
-  if (data === "ai_clear") {
-    await env.LINKDONI_KV.delete("ai_history:" + id);
-    await answerCallback(env, query.id, "گفت‌وگوی دستیار پاک شد.");
-    await editPanelMessage(env, query, "🧠 گفت‌وگوی دستیار پاک شد. برای پرسیدن سؤال از دستور /ask استفاده کن.", {
-      inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]]
-    });
-    return;
-  }
-
   if (data === "help") {
     await answerCallback(env, query.id, "راهنمای کامل ارسال شد.");
     await editPanelMessage(env, query, adminHelpText(), {
@@ -1060,20 +999,6 @@ async function handleMessage(env, message) {
     await setAllowed(env, target, allow);
     await sendText(env, chatId, allow ? `✅ کاربر ${target} مجاز شد.` : `🚫 دسترسی کاربر ${target} لغو شد.`);
     try { await sendText(env, target, allow ? "✅ مدیر به تو اجازه ارسال پیشنهاد در ربات را داد." : "🚫 دسترسی تو به ربات لغو شد."); } catch {}
-    return;
-  }
-
-  if (admin && text.startsWith("/ask")) {
-    const prompt = text.replace(/^\/ask(?:@\w+)?\s*/i, "").trim();
-    if (!prompt) {
-      await sendText(env, chatId, "🧠 برای پرسیدن سؤال بنویس:\n/ask سوالت درباره مدیریت یا عملکرد ربات");
-      return;
-    }
-    await sendText(env, chatId, "🧠 در حال بررسی سؤال...");
-    const answer = await askAdminAssistant(env, userId, prompt);
-    await sendText(env, chatId, answer, {
-      reply_markup: { inline_keyboard: [[{ text: "🧠 گفت‌وگوی دستیار", callback_data: "ai_open" }]] }
-    });
     return;
   }
 
