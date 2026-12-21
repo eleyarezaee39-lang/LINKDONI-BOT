@@ -639,7 +639,7 @@ async function handleCallback(env, query) {
       sourceChat: item.sourceChat, sourceMessage: item.sourceMessage,
       batchIndex: Number(batchItemMatch[1]),
       batchId: batch.batchId,
-      linkKeyboard: groupLinkKeyboard(item.linkSourceMessage, (await env.LINKDONI_KV.get("link_button_style")) || "primary", "💠ورود به گروه💠"),
+      linkKeyboard: groupLinkKeyboard(item.linkSourceMessage, (await env.LINKDONI_KV.get("link_button_style")) || "primary"),
       linkSourceMessage: item.linkSourceMessage
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
@@ -699,7 +699,7 @@ async function handleCallback(env, query) {
       jobId: crypto.randomUUID(),
       sourceChat: scheduleStart[1],
       sourceMessage: Number(scheduleStart[2]),
-      linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary", "💠ورود به گروه💠"),
+      linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary"),
       linkSourceMessage: {
         text: sourcePreview.text || "",
         entities: sourcePreview.entities || [],
