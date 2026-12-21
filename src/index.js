@@ -17,6 +17,9 @@ function isAdmin(id, env) {
 
 async function tg(env, method, payload) {
   if (!env.BOT_TOKEN) throw new Error("BOT_TOKEN is not configured");
+  if (payload?.reply_markup?.inline_keyboard) {
+    payload = { ...payload, reply_markup: adminStyledKeyboard(payload.reply_markup) };
+  }
   const response = await fetch(`${API}/bot${env.BOT_TOKEN}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -56,9 +59,11 @@ function adminStyledKeyboard(keyboard) {
   if (!keyboard || !Array.isArray(keyboard.inline_keyboard)) return keyboard;
   const rows = keyboard.inline_keyboard.map((row) => row.map((button) => {
     const data = button.callback_data || "";
-    let style = "primary";
+    let style = button.style || "primary";
     if (/cancel|reject|deny|delete/.test(data)) style = "danger";
-    else if (/all|confirm|publish|approve|setstyle:success/.test(data)) style = "success";
+    else if (/all|confirm|publish|approve|setstyle:success|batch_finish/.test(data)) style = "success";
+    else if (/setstyle:danger/.test(data)) style = "danger";
+    else if (/setstyle:primary/.test(data)) style = "primary";
     return { ...button, style };
   }));
 
