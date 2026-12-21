@@ -129,6 +129,7 @@ function panelKeyboard() {
         { text: "👥 کاربران مجاز", callback_data: "users" },
       ],
       [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
+      [{ text: "🗂 زمان‌بندی چند پست", callback_data: "batch_start" }],
       [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
     ],
   });
@@ -144,6 +145,7 @@ function adminHelpText() {
     "/help — نمایش همین راهنما",
     "/status — مشاهده وضعیت و تنظیمات ربات",
     "/channels — مشاهده لینکدونی‌های تنظیم‌شده",
+    "/batchdone — پایان دریافت پست‌ها در حالت زمان‌بندی گروهی",
     "",
     "🗂 تنظیم لینکدونی‌ها",
     "/setchannel 1 @ChannelUsername",
@@ -522,6 +524,62 @@ async function handleCallback(env, query) {
 
   if (data === "schedule_noop") {
     await answerCallback(env, query.id, "");
+    return;
+  }
+
+  if (data === "batch_start") {
+    if (query.message.chat.type !== "private") {
+      await answerCallback(env, query.id, "این بخش فقط در گفت‌وگوی خصوصی با ربات فعال است.");
+      return;
+    }
+    await env.LINKDONI_KV.put("batch_collection:" + id, JSON.stringify({ items: [], collecting: true }));
+    await answerCallback(env, query.id, "حالت انتخاب چند پست فعال شد.");
+    await sendText(env, id,
+      "🗂 حالت زمان‌بندی چند پست فعال شد.\nپست‌ها را یکی‌یکی برای ربات بفرست. وقتی تمام شد، /batchdone را بفرست.",
+      { reply_markup: { inline_keyboard: [[{ text: "✅ پایان انتخاب پست‌ها", callback_data: "batch_finish" }], [{ text: "❌ لغو", callback_data: "batch_cancel" }]] } }
+    );
+    return;
+  }
+
+  if (data === "batch_cancel") {
+    await env.LINKDONI_KV.delete("batch_collection:" + id);
+    await answerCallback(env, query.id, "انتخاب پست‌ها لغو شد.");
+    await editScheduleMessage(env, query, "❌ فرایند انتخاب پست‌ها لغو شد.", { inline_keyboard: [] });
+    return;
+  }
+
+  if (data === "batch_finish") {
+    const raw = await env.LINKDONI_KV.get("batch_collection:" + id);
+    if (!raw) { await answerCallback(env, query.id, "فهرست پست‌ها پیدا نشد."); return; }
+    const batch = JSON.parse(raw);
+    if (!batch.items?.length) { await answerCallback(env, query.id, "هنوز پستی دریافت نشده است."); return; }
+    batch.collecting = false;
+    await env.LINKDONI_KV.put("batch_collection:" + id, JSON.stringify(batch));
+    const rows = batch.items.map((item, index) => [{ text: "🕒 تنظیم زمان پست " + (index + 1), callback_data: "batch_item:" + index }]);
+    rows.push([{ text: "❌ لغو کل فهرست", callback_data: "batch_cancel" }]);
+    await answerCallback(env, query.id, "فهرست پست‌ها آماده است.");
+    await editScheduleMessage(env, query, "📋 " + batch.items.length + " پست دریافت شد. برای هرکدام زمان جداگانه تعیین کن:", { inline_keyboard: rows });
+    return;
+  }
+
+  const batchItemMatch = data.match(/^batch_item:(\d+)$/);
+  if (batchItemMatch) {
+    const raw = await env.LINKDONI_KV.get("batch_collection:" + id);
+    if (!raw) { await answerCallback(env, query.id, "فهرست پست‌ها پیدا نشد؛ دوباره شروع کن."); return; }
+    const batch = JSON.parse(raw);
+    const item = batch.items?.[Number(batchItemMatch[1])];
+    if (!item) { await answerCallback(env, query.id, "این پست در فهرست وجود ندارد."); return; }
+    const channels = await getChannels(env);
+    if (!channels.length) { await answerCallback(env, query.id, "ابتدا لینکدونی مقصد را تنظیم کن."); return; }
+    const draft = {
+      sourceChat: item.sourceChat, sourceMessage: item.sourceMessage,
+      batchIndex: Number(batchItemMatch[1]),
+      linkKeyboard: groupLinkKeyboard(item.linkSourceMessage, (await env.LINKDONI_KV.get("link_button_style")) || "primary"),
+      linkSourceMessage: item.linkSourceMessage
+    };
+    await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
+    await answerCallback(env, query.id, "پست انتخاب شد؛ مقصد را تعیین کن.");
+    await sendText(env, id, "📌 مقصد انتشار پست " + (Number(batchItemMatch[1]) + 1) + " را انتخاب کن:", { reply_markup: scheduleDestinationKeyboard(channels) });
     return;
   }
 
@@ -1007,6 +1065,34 @@ async function handleMessage(env, message) {
     const ids = listed.keys.map((x) => x.name.slice(8));
     await sendText(env, chatId, ids.length ? "👥 کاربران مجاز:\n" + ids.join("\n") : "هنوز کاربری مجاز نشده است.");
     return;
+  }
+
+  if (admin && chatId === message.from.id) {
+    const batchKey = "batch_collection:" + userId;
+    const batchRaw = await env.LINKDONI_KV.get(batchKey);
+    if (text === "/batchdone" || text.startsWith("/batchdone@")) {
+      if (!batchRaw) { await sendText(env, chatId, "ابتدا از پنل، «زمان‌بندی چند پست» را فعال کن."); return; }
+      const batch = JSON.parse(batchRaw);
+      if (!batch.items?.length) { await sendText(env, chatId, "هنوز پستی دریافت نشده است."); return; }
+      batch.collecting = false;
+      await env.LINKDONI_KV.put(batchKey, JSON.stringify(batch));
+      const rows = batch.items.map((item, index) => [{ text: "🕒 تنظیم زمان پست " + (index + 1), callback_data: "batch_item:" + index }]);
+      rows.push([{ text: "❌ لغو کل فهرست", callback_data: "batch_cancel" }]);
+      await sendText(env, chatId, "📋 " + batch.items.length + " پست دریافت شد. برای هرکدام زمان جداگانه تعیین کن:", { reply_markup: { inline_keyboard: rows } });
+      return;
+    }
+    if (batchRaw) {
+      const batch = JSON.parse(batchRaw);
+      if (batch.collecting) {
+        if (text.startsWith("/")) { await sendText(env, chatId, "برای پایان دریافت پست‌ها از /batchdone استفاده کن."); return; }
+        if (batch.items.length >= 20) { await sendText(env, chatId, "حداکثر ۲۰ پست در هر نوبت پذیرفته می‌شود. /batchdone را بفرست."); return; }
+        const source = { text: message.text || "", entities: message.entities || [], caption: message.caption || "", caption_entities: message.caption_entities || [] };
+        batch.items.push({ sourceChat: String(chatId), sourceMessage: message.message_id, linkSourceMessage: source });
+        await env.LINKDONI_KV.put(batchKey, JSON.stringify(batch));
+        await sendText(env, chatId, "✅ پست " + batch.items.length + " به فهرست اضافه شد.");
+        return;
+      }
+    }
   }
 
   const channel = await getChannel(env);
