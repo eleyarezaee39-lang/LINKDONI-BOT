@@ -607,7 +607,10 @@ const ADMIN_AI_MODES = {
   ideas: "ایده‌پردازی خلاقانه برای محتوا و تبلیغات",
   ad: "نوشتن متن تبلیغاتی حرفه‌ای با دعوت به اقدام",
   grammar: "اصلاح املا، دستور زبان و نشانه‌گذاری",
-  tone: "بازنویسی با لحن درخواستی کاربر"
+  tone: "بازنویسی با لحن درخواستی کاربر",
+  analyze: "تحلیل حرفه‌ای پست از نظر قلاب شروع، وضوح پیام، مخاطب هدف، جذابیت، دعوت به اقدام و قابلیت جست‌وجو؛ همراه با پیشنهادهای اجرایی",
+  strategy: "طراحی استراتژی محتوایی عملی و تقویم انتشار متناسب با هدف، مخاطب و منابع مدیر",
+  quality: "ارزیابی انتقادی متن، شناسایی ایرادها و ارائه نسخه اصلاح‌شده و آماده انتشار"
 };
 
 function adminAIKeyboard() {
@@ -619,6 +622,9 @@ function adminAIKeyboard() {
     [{ text: "📌 خلاصه‌ساز", callback_data: "admin_ai_mode:summarize" }, { text: "💡 ایده‌پرداز", callback_data: "admin_ai_mode:ideas" }],
     [{ text: "📣 متن تبلیغاتی", callback_data: "admin_ai_mode:ad" }, { text: "🔤 اصلاح نگارشی", callback_data: "admin_ai_mode:grammar" }],
     [{ text: "🎭 تغییر لحن", callback_data: "admin_ai_mode:tone" }],
+    [{ text: "🔎 تحلیل حرفه‌ای پست", callback_data: "admin_ai_mode:analyze" }, { text: "📈 استراتژی محتوا", callback_data: "admin_ai_mode:strategy" }],
+    [{ text: "🛡 کنترل کیفیت متن", callback_data: "admin_ai_mode:quality" }],
+    [{ text: "🧠 پاک‌کردن حافظه دستیار", callback_data: "admin_ai_memory_clear", style: "danger" }],
     [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }],
     [{ text: "↩️ بازگشت به پنل اصلی ربات", callback_data: "admin_ai_admin_panel" }]
   ];
@@ -627,16 +633,17 @@ function adminAIKeyboard() {
 
 async function sendAdminAIPanel(env, adminId, chatId = adminId) {
   await sendText(env, chatId,
-    "🤖 پنل هوشمند مدیران\n\nیکی از ابزارها را انتخاب کن یا گفت‌وگوی آزاد را بزن. بعد متن یا درخواستت را ارسال کن.\n\n🧠 مدل پیشرفته Llama 3.3 70B\n🔒 دسترسی فقط برای مدیران",
+    "🤖 پنل هوشمند مدیران\n\nیکی از ابزارها را انتخاب کن یا گفت‌وگوی آزاد را بزن. بعد متن یا درخواستت را ارسال کن.\n\n🧠 حافظه گفتگوهای اخیر مدیر\\n🔎 تحلیل و کنترل کیفیت محتوا\\n📈 استراتژی و برنامه‌ریزی محتوا\\n🤖 مدل Llama 3.3 70B\n🔒 دسترسی فقط برای مدیران",
     { reply_markup: adminAIKeyboard() });
 }
 
-async function askAdminAI(env, prompt, mode = "chat", history = []) {
+async function askAdminAI(env, prompt, mode = "chat", history = [], memory = []) {
   if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding AI is not configured");
   const task = ADMIN_AI_MODES[mode] || ADMIN_AI_MODES.chat;
-  const system = "تو دستیار هوشمند و حرفه‌ای فارسی‌زبان مدیران ربات لینکدونی هستی. وظیفه فعلی تو: " + task + ". پاسخ‌ها را باکیفیت، دقیق، کاربردی و متناسب با درخواست تولید کن. در کارهای نوشتاری، خروجی آماده استفاده بده و توضیحات اضافی را کم کن. اگر اطلاعات ضروری کم است فقط یک سؤال روشن بپرس. در کپشن و تبلیغ، از کلیشه و هشتگ بی‌ربط دوری کن. زبان و لحن کاربر را رعایت کن. هرگز ادعا نکن کاری را در ربات انجام داده‌ای؛ تو اجازه انتشار پست، زمان‌بندی، تغییر تنظیمات، دسترسی به حساب‌ها یا اجرای عملیات مدیریتی را نداری. اگر درخواست خارج از توان توست صادقانه بگو.";
+  const system = "تو دستیار هوشمند و حرفه‌ای فارسی‌زبان مدیران ربات لینکدونی هستی. وظیفه فعلی تو: " + task + ". پاسخ‌ها را باکیفیت، دقیق، کاربردی و متناسب با درخواست تولید کن. قبل از پاسخ، هدف و محدودیت‌های درخواست را تشخیص بده و نتیجه را منظم و قابل اجرا ارائه کن؛ فرایند استدلال پنهان را افشا نکن. در کارهای نوشتاری، خروجی آماده استفاده بده و توضیحات اضافی را کم کن. اگر اطلاعات ضروری کم است فقط یک سؤال روشن بپرس. در تحلیل محتوا، قوت‌ها، ضعف‌ها و اصلاحات اولویت‌دار را مشخص کن. در استراتژی، برنامه واقع‌بینانه و قابل اندازه‌گیری بده و فرضیات را از واقعیت جدا کن. در کنترل کیفیت، ایرادها را توضیح بده و نسخه اصلاح‌شده ارائه کن. در کپشن و تبلیغ، از کلیشه و هشتگ بی‌ربط دوری کن. زبان و لحن کاربر را رعایت کن. حافظه گفتگو فقط زمینه کمکی است و درخواست فعلی اولویت دارد. اطلاعات حساس مانند رمز، توکن و کد ورود را در حافظه بازگو یا درخواست نکن. هرگز ادعا نکن کاری را در ربات انجام داده‌ای؛ تو اجازه انتشار پست، زمان‌بندی، تغییر تنظیمات، دسترسی به حساب‌ها یا اجرای عملیات مدیریتی را نداری. اگر درخواست خارج از توان توست صادقانه بگو.";
+  const memoryContext = memory.length ? "زمینه‌ای از گفتگوهای قبلی همین مدیر (ممکن است قدیمی باشد):\\n" + memory.slice(-24).map((item) => (item.role === "assistant" ? "دستیار: " : "مدیر: ") + String(item.content || "").slice(0, 900)).join("\\n") : "هنوز زمینه ذخیره‌شده‌ای از گفتگوهای قبلی وجود ندارد.";
   const messages = [
-    { role: "system", content: system },
+    { role: "system", content: system + "\\n\\n" + memoryContext },
     ...history.slice(-8),
     { role: "user", content: prompt }
   ];
@@ -698,6 +705,19 @@ async function handleCallback(env, query) {
     await env.LINKDONI_KV.delete("admin_ai_history:" + id);
     await answerCallback(env, query.id, "پنل هوشمند فعال شد.");
     await sendAdminAIPanel(env, id);
+    return;
+  }
+
+  if (data === "admin_ai_memory_clear") {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "این قابلیت فقط برای مدیران در گفت‌وگوی خصوصی است.");
+      return;
+    }
+    await env.LINKDONI_KV.delete("admin_ai_memory:" + id);
+    await answerCallback(env, query.id, "حافظه گفتگوهای قبلی پاک شد.");
+    await sendText(env, id, "🧠 حافظه بلندمدت دستیار پاک شد. تاریخچه کوتاه گفتگوی فعلی جداگانه نگهداری می‌شود.", {
+      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }]] })
+    });
     return;
   }
 
@@ -1505,12 +1525,16 @@ async function handleMessage(env, message) {
     try {
       const mode = (await env.LINKDONI_KV.get("admin_ai_task:" + userId)) || "chat";
       const historyKey = "admin_ai_history:" + userId;
+      const memoryKey = "admin_ai_memory:" + userId;
       const history = JSON.parse((await env.LINKDONI_KV.get(historyKey)) || "[]");
-      await sendText(env, chatId, "🤖 در حال پردازش درخواست...");
-      const answer = await askAdminAI(env, text, mode, history);
+      const memory = JSON.parse((await env.LINKDONI_KV.get(memoryKey)) || "[]");
+      await sendText(env, chatId, "🤖 در حال تحلیل درخواست و آماده‌سازی پاسخ...");
+      const answer = await askAdminAI(env, text, mode, history, memory);
       const cleanAnswer = String(answer).slice(0, 3900);
       history.push({ role: "user", content: text }, { role: "assistant", content: cleanAnswer });
+      const safeMemory = [...memory, { role: "user", content: text.slice(0, 900) }, { role: "assistant", content: cleanAnswer.slice(0, 900) }].slice(-24);
       await env.LINKDONI_KV.put(historyKey, JSON.stringify(history.slice(-8)), { expirationTtl: 86400 });
+      await env.LINKDONI_KV.put(memoryKey, JSON.stringify(safeMemory), { expirationTtl: 60 * 60 * 24 * 30 });
       await sendText(env, chatId, cleanAnswer, {
         reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] })
       });
