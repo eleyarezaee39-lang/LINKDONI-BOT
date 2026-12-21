@@ -711,7 +711,7 @@ async function handleCallback(env, query) {
       if (!value) continue;
       try {
         const job = JSON.parse(value);
-        if (job.status === "pending") active.push({ id: item.name.slice(9), job });
+        if (job.status === "pending" || (job.status === "partial" && Array.isArray(job.failedDestinations) && job.failedDestinations.length)) active.push({ id: item.name.slice(9), job });
       } catch {}
     }
     await answerCallback(env, query.id, "فهرست زمان‌بندی‌ها");
@@ -720,10 +720,9 @@ async function handleCallback(env, query) {
         inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]]
       });
     } else {
-      const rows = active.slice(0, 20).map((entry) => [{
-        text: "❌ لغو " + entry.job.day + " " + entry.job.hour + ":" + entry.job.minute,
-        callback_data: "schedule_cancel_job:" + entry.id
-      }]);
+      const rows = active.slice(0, 20).flatMap((entry) => entry.job.status === "partial"
+        ? [[{ text: "🔁 تلاش مجدد ناموفق‌ها — " + entry.job.day + " " + entry.job.hour + ":" + entry.job.minute, callback_data: "schedule_retry_job:" + entry.id }]]
+        : [[{ text: "❌ لغو " + entry.job.day + " " + entry.job.hour + ":" + entry.job.minute, callback_data: "schedule_cancel_job:" + entry.id }]]);
       rows.push([{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]);
       await editPanelMessage(env, query,
         "🕒 زمان‌بندی‌های فعال (به وقت ایران):\n\n" +
@@ -731,7 +730,7 @@ async function handleCallback(env, query) {
           const destinations = Array.isArray(entry.job.destinations) && entry.job.destinations.length
             ? entry.job.destinations.map((destination) => "لینکدونی " + destination.index).join("، ")
             : "لینکدونی " + (entry.job.destinationIndex || 1);
-          return "• " + entry.job.persianLabel + " ساعت " + entry.job.hour + ":" + entry.job.minute + " — " + destinations;
+          return "• " + entry.job.persianLabel + " ساعت " + entry.job.hour + ":" + entry.job.minute + " — " + destinations + (entry.job.status === "partial" ? " (نیازمند تلاش مجدد)" : "");
         }).join("\n"),
         { inline_keyboard: rows });
     }
@@ -772,6 +771,28 @@ async function handleCallback(env, query) {
 
   if (data.startsWith("schedule_")) {
     const draftKey = "schedule_draft:" + id;
+    const retryJobMatch = data.match(/^schedule_retry_job:([a-z0-9-]+)$/i);
+    if (retryJobMatch) {
+      const key = "schedule:" + retryJobMatch[1];
+      const rawJob = await env.LINKDONI_KV.get(key);
+      if (!rawJob) { await answerCallback(env, query.id, "زمان‌بندی پیدا نشد."); return; }
+      const job = JSON.parse(rawJob);
+      if (job.status !== "partial" || !Array.isArray(job.failedDestinations) || !job.failedDestinations.length) {
+        await answerCallback(env, query.id, "مقصد ناموفقی برای تلاش مجدد وجود ندارد."); return;
+      }
+      const failed = job.failedDestinations;
+      job.destinations = (job.destinations || []).filter((destination) => failed.includes(destination.index));
+      if (!job.destinations.length) { await answerCallback(env, query.id, "فهرست مقصدهای ناموفق معتبر نیست."); return; }
+      job.status = "pending";
+      job.dueAt = Date.now();
+      job.retryOnlyFailed = true;
+      job.failedDestinations = [];
+      await env.LINKDONI_KV.put(key, JSON.stringify(job));
+      await ultraLog(env, "retry_requested", { jobId: retryJobMatch[1], destinations: failed });
+      await answerCallback(env, query.id, "تلاش مجدد برای مقصدهای ناموفق ثبت شد.");
+      await editScheduleMessage(env, query, "🔁 تلاش مجدد فقط برای لینکدونی‌های ناموفق ثبت شد.", { inline_keyboard: [] });
+      return;
+    }
     const draftRaw = await env.LINKDONI_KV.get(draftKey);
     const cancelJobMatch = data.match(/^schedule_cancel_job:([a-z0-9-]+)$/i);
     if (cancelJobMatch) {
@@ -1149,7 +1170,7 @@ async function handleMessage(env, message) {
     await sendText(env, chatId, "✅ از حالت دستیار هوشمند خارج شدی.", { reply_markup: panelKeyboard() });
     return;
   }
-  if (admin && chatId === message.from.id && await env.LINKDONI_KV.get("ultra_ai_mode:" + userId) === "1") {
+  if (admin && chatId === message.from.id && !text.startsWith("/") && await env.LINKDONI_KV.get("ultra_ai_mode:" + userId) === "1") {
     if (!env.AI || typeof env.AI.run !== "function") {
       await sendText(env, chatId, "اتصال هوش مصنوعی تنظیم نشده است. پس از افزودن binding با نام AI دوباره تلاش کن.");
       return;
