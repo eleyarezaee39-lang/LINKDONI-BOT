@@ -783,7 +783,7 @@ async function handleCallback(env, query) {
     await env.LINKDONI_KV.put("admin_ai_task:" + id, "chat");
     await env.LINKDONI_KV.delete("admin_ai_history:" + id);
     await answerCallback(env, query.id, "پنل هوش مصنوعی");
-    await sendAdminAIPanel(env, id);
+    await sendAdminAIPanel(env, id, id, query);
     return;
   }
 
