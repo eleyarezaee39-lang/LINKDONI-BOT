@@ -309,7 +309,7 @@ function gregorianIso(date) {
 
 function shiftPersianMonth(anchor, amount) {
   const start = jalaliMonthStart(anchor);
-  const mid = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + amount, 15, 12));
+  const mid = new Date(start.getTime() + (amount > 0 ? 35 : -5) * 86400000);
   return gregorianIso(mid);
 }
 
