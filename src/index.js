@@ -63,6 +63,7 @@ function publishKeyboard(chatId, messageId, channels) {
       callback_data: `publish:both:${chatId}:${messageId}`,
     }]);
   }
+  rows.push([{ text: "🕒 زمان‌بندی انتشار", callback_data: `schedule:${chatId}:${messageId}` }]);
   rows.push([{ text: "❌ لغو انتشار", callback_data: `reject:${chatId}:${messageId}` }]);
   return { inline_keyboard: rows };
 }
@@ -101,6 +102,7 @@ function panelKeyboard() {
         { text: "🎨 رنگ دکمه‌ها", callback_data: "linkstyle" },
         { text: "👥 کاربران مجاز", callback_data: "users" },
       ],
+      [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
       [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
     ],
   };
@@ -262,6 +264,136 @@ async function editPanelMessage(env, query, text, keyboard = panelKeyboard()) {
   });
 }
 
+
+// PERSIAN_SCHEDULE_CALENDAR_V1
+const IRAN_TIMEZONE = "Asia/Tehran";
+const IRAN_OFFSET_MS = 210 * 60 * 1000;
+
+function jalaliDateParts(date) {
+  const parts = new Intl.DateTimeFormat("en-u-ca-persian", {
+    timeZone: IRAN_TIMEZONE, year: "numeric", month: "numeric", day: "numeric"
+  }).formatToParts(date);
+  const result = {};
+  for (const part of parts) {
+    if (part.type === "year" || part.type === "month" || part.type === "day") result[part.type] = Number(part.value);
+  }
+  return result;
+}
+
+function gregorianDayForJalali(year, month, day) {
+  const guess = Date.UTC(year + 621, month < 10 ? month + 2 : month - 10, 15, 12);
+  for (let offset = -50; offset <= 50; offset++) {
+    const candidate = new Date(guess + offset * 86400000);
+    const p = jalaliDateParts(candidate);
+    if (p.year === year && p.month === month && p.day === day) {
+      return Date.UTC(candidate.getUTCFullYear(), candidate.getUTCMonth(), candidate.getUTCDate());
+    }
+  }
+  throw new Error("Persian date conversion failed");
+}
+
+function jalaliMonthStart(anchor) {
+  const a = new Date(anchor + "T12:00:00Z");
+  const p = jalaliDateParts(a);
+  for (let offset = -20; offset <= 20; offset++) {
+    const d = new Date(a.getTime() + offset * 86400000);
+    const q = jalaliDateParts(d);
+    if (q.year === p.year && q.month === p.month && q.day === 1) return d;
+  }
+  throw new Error("Persian month start not found");
+}
+
+function gregorianIso(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function shiftPersianMonth(anchor, amount) {
+  const start = jalaliMonthStart(anchor);
+  const mid = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + amount, 15, 12));
+  return gregorianIso(mid);
+}
+
+function persianCalendarKeyboard(anchor) {
+  const start = jalaliMonthStart(anchor);
+  const p = jalaliDateParts(start);
+  const next = jalaliMonthStart(shiftPersianMonth(anchor, 1));
+  const days = Math.round((next.getTime() - start.getTime()) / 86400000);
+  const monthTitle = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    timeZone: IRAN_TIMEZONE, year: "numeric", month: "long"
+  }).format(start);
+  const rows = [[
+    { text: "ش", callback_data: "schedule_noop" },
+    { text: "ی", callback_data: "schedule_noop" },
+    { text: "د", callback_data: "schedule_noop" },
+    { text: "س", callback_data: "schedule_noop" },
+    { text: "چ", callback_data: "schedule_noop" },
+    { text: "پ", callback_data: "schedule_noop" },
+    { text: "ج", callback_data: "schedule_noop" }
+  ]];
+  let week = Array((start.getUTCDay() + 1) % 7).fill({ text: " ", callback_data: "schedule_noop" });
+  for (let day = 1; day <= days; day++) {
+    const gregorianDay = new Date(start.getTime() + (day - 1) * 86400000);
+    const dateKey = gregorianIso(gregorianDay);
+    week.push({
+      text: new Intl.NumberFormat("fa-IR").format(day),
+      callback_data: "schedule_day:" + dateKey
+    });
+    if (week.length === 7) {
+      rows.push(week);
+      week = [];
+    }
+  }
+  if (week.length) rows.push(week);
+  rows.push([
+    { text: "⬅️ ماه قبل", callback_data: "schedule_month:" + shiftPersianMonth(anchor, -1) },
+    { text: monthTitle, callback_data: "schedule_noop" },
+    { text: "ماه بعد ➡️", callback_data: "schedule_month:" + shiftPersianMonth(anchor, 1) }
+  ]);
+  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
+  return { inline_keyboard: rows };
+}
+
+function scheduleHourKeyboard() {
+  const rows = [];
+  for (let h = 0; h < 24; h += 4) {
+    const row = [];
+    for (let i = 0; i < 4; i++) {
+      const hour = String(h + i).padStart(2, "0");
+      row.push({ text: hour + ":۰۰", callback_data: "schedule_hour:" + hour });
+    }
+    rows.push(row);
+  }
+  rows.push([{ text: "↩️ بازگشت به تقویم", callback_data: "schedule_back_calendar" }]);
+  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
+  return { inline_keyboard: rows };
+}
+
+function scheduleMinuteKeyboard(hour) {
+  return {
+    inline_keyboard: [
+      ["00", "15", "30", "45"].map((minute) => ({
+        text: hour + ":" + minute,
+        callback_data: "schedule_minute:" + minute
+      })),
+      [{ text: "↩️ انتخاب ساعت دیگر", callback_data: "schedule_back_hours" }],
+      [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
+    ]
+  };
+}
+
+function scheduledEpoch(day, hour, minute) {
+  const date = new Date(day + "T12:00:00Z");
+  const p = jalaliDateParts(date);
+  const gregorianMidnight = gregorianDayForJalali(p.year, p.month, p.day);
+  return gregorianMidnight + Number(hour) * 3600000 + Number(minute) * 60000 - IRAN_OFFSET_MS;
+}
+
+async function sendScheduleCalendar(env, adminId, anchor) {
+  await sendText(env, adminId,
+    "🗓 تاریخ انتشار را از تقویم شمسی انتخاب کن. همه زمان‌ها به وقت ایران هستند.",
+    { reply_markup: persianCalendarKeyboard(anchor) });
+}
+
 async function handleCallback(env, query) {
   const id = query.from.id;
   if (!isAdmin(id, env)) {
@@ -270,6 +402,192 @@ async function handleCallback(env, query) {
   }
 
   const data = query.data || "";
+
+  if (data === "schedule_noop") {
+    await answerCallback(env, query.id, "");
+    return;
+  }
+
+  if (data === "schedules") {
+    const listed = await env.LINKDONI_KV.list({ prefix: "schedule:", limit: 1000 });
+    const active = [];
+    for (const item of listed.keys) {
+      const value = await env.LINKDONI_KV.get(item.name);
+      if (!value) continue;
+      try {
+        const job = JSON.parse(value);
+        if (job.status === "pending") active.push({ id: item.name.slice(9), job });
+      } catch {}
+    }
+    await answerCallback(env, query.id, "فهرست زمان‌بندی‌ها");
+    if (!active.length) {
+      await editPanelMessage(env, query, "🕒 هیچ انتشار زمان‌بندی‌شده‌ای وجود ندارد.", {
+        inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]]
+      });
+    } else {
+      const rows = active.slice(0, 20).map((entry) => [{
+        text: "❌ لغو " + entry.job.day + " " + entry.job.hour + ":" + entry.job.minute,
+        callback_data: "schedule_cancel_job:" + entry.id
+      }]);
+      rows.push([{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]);
+      await editPanelMessage(env, query,
+        "🕒 زمان‌بندی‌های فعال (به وقت ایران):\n\n" +
+        active.slice(0, 20).map((entry) =>
+          "• " + entry.job.persianLabel + " ساعت " + entry.job.hour + ":" + entry.job.minute + " — لینکدونی ۱"
+        ).join("\n"),
+        { inline_keyboard: rows });
+    }
+    return;
+  }
+
+  const scheduleStart = data.match(/^schedule:(-?\d+):(\d+)$/);
+  if (scheduleStart) {
+    if (query.message.chat.type !== "private") {
+      await answerCallback(env, query.id, "زمان‌بندی فقط در گفت‌وگوی خصوصی با ربات انجام می‌شود.");
+      return;
+    }
+    const destination = await getChannel(env, 1);
+    if (!destination) {
+      await answerCallback(env, query.id, "ابتدا لینکدونی شماره ۱ را تنظیم کن.");
+      return;
+    }
+    const today = new Date(Date.now() + IRAN_OFFSET_MS);
+    const anchor = gregorianIso(today);
+    const sourcePreview = query.message;
+    const draft = {
+      sourceChat: scheduleStart[1],
+      sourceMessage: Number(scheduleStart[2]),
+      destination: destination,
+      linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary")
+    };
+    await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
+    await answerCallback(env, query.id, "تقویم شمسی باز شد.");
+    await sendScheduleCalendar(env, id, anchor);
+    return;
+  }
+
+  if (data.startsWith("schedule_")) {
+    const draftKey = "schedule_draft:" + id;
+    const draftRaw = await env.LINKDONI_KV.get(draftKey);
+    const cancelJobMatch = data.match(/^schedule_cancel_job:([a-f0-9-]+)$/i);
+    if (cancelJobMatch) {
+      const key = "schedule:" + cancelJobMatch[1];
+      const rawJob = await env.LINKDONI_KV.get(key);
+      if (rawJob) {
+        const job = JSON.parse(rawJob);
+        if (job.status === "pending") {
+          job.status = "cancelled";
+          await env.LINKDONI_KV.put(key, JSON.stringify(job));
+        }
+      }
+      await answerCallback(env, query.id, "زمان‌بندی لغو شد.");
+      await sendText(env, id, "❌ زمان‌بندی لغو شد.");
+      return;
+    }
+    if (!draftRaw) {
+      await answerCallback(env, query.id, "پیش‌نویس زمان‌بندی پیدا نشد؛ دوباره شروع کن.");
+      return;
+    }
+    const draft = JSON.parse(draftRaw);
+    const monthMatch = data.match(/^schedule_month:(\d{4}-\d{2}-\d{2})$/);
+    const dayMatch = data.match(/^schedule_day:(\d{4}-\d{2}-\d{2})$/);
+    const hourMatch = data.match(/^schedule_hour:(\d{2})$/);
+    const minuteMatch = data.match(/^schedule_minute:(\d{2})$/);
+
+    if (monthMatch) {
+      await answerCallback(env, query.id, "ماه انتخاب شد.");
+      await sendScheduleCalendar(env, id, monthMatch[1]);
+      return;
+    }
+    if (dayMatch) {
+      const p = jalaliDateParts(new Date(dayMatch[1] + "T12:00:00Z"));
+      draft.day = dayMatch[1];
+      draft.persianLabel = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+        timeZone: IRAN_TIMEZONE, dateStyle: "long"
+      }).format(new Date(dayMatch[1] + "T12:00:00Z"));
+      await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
+      await answerCallback(env, query.id, "روز انتخاب شد.");
+      await sendText(env, id, "⏰ ساعت انتشار در " + draft.persianLabel + " را انتخاب کن:", {
+        reply_markup: scheduleHourKeyboard()
+      });
+      return;
+    }
+    if (hourMatch) {
+      draft.hour = hourMatch[1];
+      await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
+      await answerCallback(env, query.id, "ساعت انتخاب شد.");
+      await sendText(env, id, "دقیقه انتشار را انتخاب کن:", {
+        reply_markup: scheduleMinuteKeyboard(draft.hour)
+      });
+      return;
+    }
+    if (minuteMatch) {
+      draft.minute = minuteMatch[1];
+      draft.dueAt = scheduledEpoch(draft.day, draft.hour, draft.minute);
+      if (draft.dueAt <= Date.now() + 60000) {
+        await answerCallback(env, query.id, "این زمان گذشته یا خیلی نزدیک است.");
+        await sendText(env, id, "زمان دیگری انتخاب کن:", { reply_markup: scheduleHourKeyboard() });
+        return;
+      }
+      await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
+      await answerCallback(env, query.id, "زمان انتخاب شد.");
+      await sendText(env, id,
+        "📋 تأیید زمان‌بندی\n\n📅 " + draft.persianLabel +
+        "\n⏰ " + draft.hour + ":" + draft.minute + " به وقت ایران" +
+        "\n📌 مقصد: لینکدونی شماره ۱\n\nانتشار را تأیید می‌کنی؟",
+        { reply_markup: { inline_keyboard: [
+          [{ text: "✅ تأیید و ثبت زمان‌بندی", callback_data: "schedule_confirm" }],
+          [{ text: "↩️ تغییر ساعت", callback_data: "schedule_back_hours" }],
+          [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
+        ] } });
+      return;
+    }
+    if (data === "schedule_back_hours") {
+      await answerCallback(env, query.id, "انتخاب ساعت");
+      await sendText(env, id, "ساعت انتشار را انتخاب کن:", { reply_markup: scheduleHourKeyboard() });
+      return;
+    }
+    if (data === "schedule_back_calendar") {
+      await answerCallback(env, query.id, "تقویم شمسی");
+      await sendScheduleCalendar(env, id, draft.day || gregorianIso(new Date(Date.now() + IRAN_OFFSET_MS)));
+      return;
+    }
+    if (data === "schedule_cancel") {
+      await env.LINKDONI_KV.delete(draftKey);
+      await answerCallback(env, query.id, "زمان‌بندی لغو شد.");
+      await sendText(env, id, "❌ زمان‌بندی لغو شد.");
+      return;
+    }
+    if (data === "schedule_confirm") {
+      const currentDestination = await getChannel(env, 1);
+      if (!currentDestination) {
+        await answerCallback(env, query.id, "لینکدونی شماره ۱ تنظیم نشده است.");
+        return;
+      }
+      const jobId = crypto.randomUUID();
+      const job = {
+        sourceChat: draft.sourceChat,
+        sourceMessage: draft.sourceMessage,
+        destination: currentDestination,
+        linkKeyboard: draft.linkKeyboard,
+        day: draft.day,
+        persianLabel: draft.persianLabel,
+        hour: draft.hour,
+        minute: draft.minute,
+        dueAt: draft.dueAt,
+        status: "pending"
+      };
+      await env.LINKDONI_KV.put("schedule:" + jobId, JSON.stringify(job));
+      await env.LINKDONI_KV.delete(draftKey);
+      await answerCallback(env, query.id, "زمان‌بندی ثبت شد.");
+      await sendText(env, id,
+        "✅ زمان‌بندی با موفقیت ثبت شد.\n📅 " + job.persianLabel +
+        "\n⏰ " + job.hour + ":" + job.minute + " به وقت ایران\n📌 لینکدونی شماره ۱");
+      return;
+    }
+  }
+
+
   if (data === "help") {
     await answerCallback(env, query.id, "راهنمای کامل ارسال شد.");
     await editPanelMessage(env, query, adminHelpText(), {
@@ -558,6 +876,35 @@ async function handleMessage(env, message) {
 }
 
 export default {
+  async scheduled(controller, env, ctx) {
+    const listed = await env.LINKDONI_KV.list({ prefix: "schedule:", limit: 1000 });
+    for (const item of listed.keys) {
+      const key = item.name;
+      const raw = await env.LINKDONI_KV.get(key);
+      if (!raw) continue;
+      let job;
+      try { job = JSON.parse(raw); } catch { continue; }
+      if (job.status !== "pending" || Number(job.dueAt) > Date.now()) continue;
+      job.status = "processing";
+      await env.LINKDONI_KV.put(key, JSON.stringify(job));
+      try {
+        await tg(env, "copyMessage", {
+          chat_id: job.destination,
+          from_chat_id: job.sourceChat,
+          message_id: job.sourceMessage,
+          ...(job.linkKeyboard ? { reply_markup: job.linkKeyboard } : {})
+        });
+        job.status = "done";
+        job.publishedAt = Date.now();
+        await notifyAdmins(env, "✅ انتشار زمان‌بندی‌شده انجام شد.\n" + job.persianLabel + " ساعت " + job.hour + ":" + job.minute);
+      } catch (error) {
+        console.error("Scheduled publish failed", key, error);
+        job.status = "pending";
+        job.lastError = String(error && error.message || error).slice(0, 300);
+      }
+      await env.LINKDONI_KV.put(key, JSON.stringify(job));
+    }
+  },
   async fetch(request, env) {
     if (request.method === "GET") return new Response("LINKDONI BOT is running.");
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
