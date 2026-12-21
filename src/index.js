@@ -338,21 +338,55 @@ function persianCalendarKeyboard(anchor) {
       text: new Intl.NumberFormat("fa-IR").format(day),
       callback_data: "schedule_day:" + dateKey
     });
-    if (week.length === 7) {
-      rows.push(week);
-      week = [];
-    }
+    if (week.length === 7) { rows.push(week); week = []; }
   }
   if (week.length) rows.push(week);
   rows.push([
+    { text: "⬅️ هفته قبل", callback_data: "schedule_week:" + gregorianIso(new Date(start.getTime() - 7 * 86400000)) },
+    { text: "هفته بعد ➡️", callback_data: "schedule_week:" + gregorianIso(new Date(start.getTime() + 7 * 86400000)) }
+  ]);
+  rows.push([
     { text: "⬅️ ماه قبل", callback_data: "schedule_month:" + shiftPersianMonth(anchor, -1) },
-    { text: monthTitle, callback_data: "schedule_noop" },
+    { text: monthTitle, callback_data: "schedule_months:" + p.year },
     { text: "ماه بعد ➡️", callback_data: "schedule_month:" + shiftPersianMonth(anchor, 1) }
   ]);
+  rows.push([{ text: "📆 انتخاب سال", callback_data: "schedule_years:" + p.year }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
   return { inline_keyboard: rows };
 }
 
+function scheduleYearKeyboard(year) {
+  const start = Math.floor(year / 12) * 12;
+  const rows = [];
+  for (let i = 0; i < 12; i += 3) {
+    rows.push([0, 1, 2].map((n) => {
+      const y = start + i + n;
+      return { text: new Intl.NumberFormat("fa-IR").format(y), callback_data: "schedule_year:" + y };
+    }));
+  }
+  rows.push([
+    { text: "⬅️ سال‌های قبل", callback_data: "schedule_years:" + (start - 1) },
+    { text: "سال‌های بعد ➡️", callback_data: "schedule_years:" + (start + 12) }
+  ]);
+  rows.push([{ text: "↩️ بازگشت به تقویم", callback_data: "schedule_back_calendar" }]);
+  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
+  return { inline_keyboard: rows };
+}
+
+function scheduleMonthKeyboard(year) {
+  const names = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+  const rows = [];
+  for (let i = 0; i < 12; i += 3) {
+    rows.push(names.slice(i, i + 3).map((name, j) => ({
+      text: name,
+      callback_data: "schedule_month_pick:" + year + ":" + (i + j + 1)
+    })));
+  }
+  rows.push([{ text: "📆 تغییر سال", callback_data: "schedule_years:" + year }]);
+  rows.push([{ text: "↩️ بازگشت به تقویم", callback_data: "schedule_back_calendar" }]);
+  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
+  return { inline_keyboard: rows };
+}
 function scheduleHourKeyboard() {
   const rows = [];
   for (let h = 0; h < 24; h += 4) {
@@ -369,16 +403,16 @@ function scheduleHourKeyboard() {
 }
 
 function scheduleMinuteKeyboard(hour) {
-  return {
-    inline_keyboard: [
-      ["00", "15", "30", "45"].map((minute) => ({
-        text: hour + ":" + minute,
-        callback_data: "schedule_minute:" + minute
-      })),
-      [{ text: "↩️ انتخاب ساعت دیگر", callback_data: "schedule_back_hours" }],
-      [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
-    ]
-  };
+  const rows = [];
+  for (let m = 0; m < 60; m += 10) {
+    rows.push(Array.from({ length: 10 }, (_, i) => {
+      const minute = String(m + i).padStart(2, "0");
+      return { text: minute, callback_data: "schedule_minute:" + minute };
+    }));
+  }
+  rows.push([{ text: "↩️ انتخاب ساعت دیگر", callback_data: "schedule_back_hours" }]);
+  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
+  return { inline_keyboard: rows };
 }
 
 function scheduledEpoch(day, hour, minute) {
@@ -490,9 +524,47 @@ async function handleCallback(env, query) {
     }
     const draft = JSON.parse(draftRaw);
     const monthMatch = data.match(/^schedule_month:(\d{4}-\d{2}-\d{2})$/);
+    const weekMatch = data.match(/^schedule_week:(\d{4}-\d{2}-\d{2})$/);
+    const yearsMatch = data.match(/^schedule_years:(\d{1,4})$/);
+    const yearMatch = data.match(/^schedule_year:(\d{1,4})$/);
+    const monthsMatch = data.match(/^schedule_months:(\d{1,4})$/);
+    const monthPickMatch = data.match(/^schedule_month_pick:(\d{1,4}):(\d{1,2})$/);
     const dayMatch = data.match(/^schedule_day:(\d{4}-\d{2}-\d{2})$/);
     const hourMatch = data.match(/^schedule_hour:(\d{2})$/);
     const minuteMatch = data.match(/^schedule_minute:(\d{2})$/);
+
+    if (yearsMatch) {
+      await answerCallback(env, query.id, "انتخاب سال");
+      await sendText(env, id, "سال موردنظر را انتخاب کن:", { reply_markup: scheduleYearKeyboard(Number(yearsMatch[1])) });
+      return;
+    }
+    if (yearMatch) {
+      await answerCallback(env, query.id, "سال انتخاب شد.");
+      await sendText(env, id, "ماه موردنظر را انتخاب کن:", { reply_markup: scheduleMonthKeyboard(Number(yearMatch[1])) });
+      return;
+    }
+    if (monthsMatch) {
+      await answerCallback(env, query.id, "انتخاب ماه");
+      await sendText(env, id, "ماه موردنظر را انتخاب کن:", { reply_markup: scheduleMonthKeyboard(Number(monthsMatch[1])) });
+      return;
+    }
+    if (monthPickMatch) {
+      const year = Number(monthPickMatch[1]);
+      const month = Number(monthPickMatch[2]);
+      if (month < 1 || month > 12) {
+        await answerCallback(env, query.id, "ماه نامعتبر است.");
+        return;
+      }
+      const date = gregorianIso(new Date(gregorianDayForJalali(year, month, 1)));
+      await answerCallback(env, query.id, "ماه انتخاب شد.");
+      await sendScheduleCalendar(env, id, date);
+      return;
+    }
+    if (weekMatch) {
+      await answerCallback(env, query.id, "هفته جابه‌جا شد.");
+      await sendScheduleCalendar(env, id, weekMatch[1]);
+      return;
+    }
 
     if (monthMatch) {
       await answerCallback(env, query.id, "ماه انتخاب شد.");
