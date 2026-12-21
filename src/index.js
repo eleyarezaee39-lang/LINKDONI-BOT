@@ -548,14 +548,56 @@ async function sendScheduleCalendar(env, adminId, anchor) {
     { reply_markup: persianCalendarKeyboard(anchor) });
 }
 
-async function askAdminAI(env, prompt) {
+const ADMIN_AI_MODES = {
+  chat: "گفت‌وگوی آزاد و پاسخ‌گویی دقیق",
+  edit: "ویرایش حرفه‌ای متن با حفظ منظور اصلی",
+  rewrite: "بازنویسی خلاقانه و روان متن",
+  caption: "ساخت کپشن جذاب و مناسب شبکه‌های اجتماعی",
+  title: "پیشنهاد چند عنوان کوتاه و گیرا",
+  hashtag: "ساخت هشتگ‌های مرتبط و هدفمند",
+  translate: "ترجمه دقیق و طبیعی؛ اگر زبان مقصد مشخص نیست سؤال کن",
+  summarize: "خلاصه‌سازی منظم و بدون حذف نکات مهم",
+  ideas: "ایده‌پردازی خلاقانه برای محتوا و تبلیغات",
+  ad: "نوشتن متن تبلیغاتی حرفه‌ای با دعوت به اقدام",
+  grammar: "اصلاح املا، دستور زبان و نشانه‌گذاری",
+  tone: "بازنویسی با لحن درخواستی کاربر"
+};
+
+function adminAIKeyboard() {
+  const rows = [
+    [{ text: "💬 گفت‌وگوی آزاد", callback_data: "admin_ai_mode:chat" }],
+    [{ text: "✍️ ویرایش متن", callback_data: "admin_ai_mode:edit" }, { text: "♻️ بازنویسی", callback_data: "admin_ai_mode:rewrite" }],
+    [{ text: "📝 کپشن‌ساز", callback_data: "admin_ai_mode:caption" }, { text: "🎯 عنوان‌ساز", callback_data: "admin_ai_mode:title" }],
+    [{ text: "#️⃣ هشتگ‌ساز", callback_data: "admin_ai_mode:hashtag" }, { text: "🌍 مترجم", callback_data: "admin_ai_mode:translate" }],
+    [{ text: "📌 خلاصه‌ساز", callback_data: "admin_ai_mode:summarize" }, { text: "💡 ایده‌پرداز", callback_data: "admin_ai_mode:ideas" }],
+    [{ text: "📣 متن تبلیغاتی", callback_data: "admin_ai_mode:ad" }, { text: "🔤 اصلاح نگارشی", callback_data: "admin_ai_mode:grammar" }],
+    [{ text: "🎭 تغییر لحن", callback_data: "admin_ai_mode:tone" }],
+    [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }],
+    [{ text: "↩️ بازگشت به پنل اصلی ربات", callback_data: "admin_ai_admin_panel" }]
+  ];
+  return adminStyledKeyboard({ inline_keyboard: rows });
+}
+
+async function sendAdminAIPanel(env, adminId, chatId = adminId) {
+  await sendText(env, chatId,
+    "🤖 پنل هوشمند مدیران\n\nیکی از ابزارها را انتخاب کن یا گفت‌وگوی آزاد را بزن. بعد متن یا درخواستت را ارسال کن.\n\n🧠 مدل پیشرفته Llama 3.3 70B\n🔒 دسترسی فقط برای مدیران",
+    { reply_markup: adminAIKeyboard() });
+}
+
+async function askAdminAI(env, prompt, mode = "chat", history = []) {
   if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding AI is not configured");
-  const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", {
-    messages: [
-      { role: "system", content: "تو دستیار فارسی‌زبان مدیران ربات لینکدونی هستی. در ویرایش متن، کپشن، عنوان، هشتگ و ترجمه کمک کن. کوتاه و دقیق پاسخ بده. هیچ‌وقت ادعا نکن پستی منتشر یا زمان‌بندی کرده‌ای. تو اجازه اجرای دستورها یا تغییر تنظیمات ربات را نداری." },
-      { role: "user", content: prompt }
-    ],
-    max_tokens: 700
+  const task = ADMIN_AI_MODES[mode] || ADMIN_AI_MODES.chat;
+  const system = "تو دستیار هوشمند و حرفه‌ای فارسی‌زبان مدیران ربات لینکدونی هستی. وظیفه فعلی تو: " + task + ". پاسخ‌ها را باکیفیت، دقیق، کاربردی و متناسب با درخواست تولید کن. در کارهای نوشتاری، خروجی آماده استفاده بده و توضیحات اضافی را کم کن. اگر اطلاعات ضروری کم است فقط یک سؤال روشن بپرس. در کپشن و تبلیغ، از کلیشه و هشتگ بی‌ربط دوری کن. زبان و لحن کاربر را رعایت کن. هرگز ادعا نکن کاری را در ربات انجام داده‌ای؛ تو اجازه انتشار پست، زمان‌بندی، تغییر تنظیمات، دسترسی به حساب‌ها یا اجرای عملیات مدیریتی را نداری. اگر درخواست خارج از توان توست صادقانه بگو.";
+  const messages = [
+    { role: "system", content: system },
+    ...history.slice(-8),
+    { role: "user", content: prompt }
+  ];
+  const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+    messages,
+    max_tokens: 1400,
+    temperature: 0.65,
+    top_p: 0.9
   });
   return result?.response || result?.result || "پاسخی دریافت نشد.";
 }
@@ -570,10 +612,10 @@ async function handleCallback(env, query) {
       return;
     }
     await env.LINKDONI_KV.put("admin_ai_mode:" + id, "1");
-    await answerCallback(env, query.id, "دستیار هوشمند فعال شد.");
-    await sendText(env, id, "🤖 دستیار هوشمند مدیران فعال شد.\nمتن یا درخواستت را بفرست تا ویرایش، بازنویسی، عنوان‌گذاری، هشتگ‌گذاری یا ترجمه کنم.\n\nبرای پایان کار، دکمه شیشه‌ای زیر را بزن.\n\nتوجه: دستیار فقط پیشنهاد متنی می‌دهد و هیچ پستی را منتشر یا زمان‌بندی نمی‌کند.", {
-      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] })
-    });
+    await env.LINKDONI_KV.put("admin_ai_task:" + id, "chat");
+    await env.LINKDONI_KV.delete("admin_ai_history:" + id);
+    await answerCallback(env, query.id, "پنل هوشمند فعال شد.");
+    await sendAdminAIPanel(env, id);
     return;
   }
 
@@ -583,12 +625,52 @@ async function handleCallback(env, query) {
       return;
     }
     await env.LINKDONI_KV.delete("admin_ai_mode:" + id);
+    await env.LINKDONI_KV.delete("admin_ai_task:" + id);
+    await env.LINKDONI_KV.delete("admin_ai_history:" + id);
     await answerCallback(env, query.id, "دستیار خاموش شد.");
     await tg(env, "editMessageText", {
       chat_id: query.message.chat.id,
       message_id: query.message.message_id,
       text: "⏹ دستیار هوشمند غیرفعال شد.",
-      reply_markup: { inline_keyboard: [[{ text: "🤖 فعال‌سازی دوباره دستیار", callback_data: "admin_ai", style: "primary" }]] }
+      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 فعال‌سازی دوباره دستیار", callback_data: "admin_ai", style: "primary" }], [{ text: "↩️ بازگشت به پنل اصلی ربات", callback_data: "admin_ai_admin_panel" }]] })
+    });
+    return;
+  }
+
+  if (data === "admin_ai_admin_panel") {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "این قابلیت فقط برای مدیران است.");
+      return;
+    }
+    await answerCallback(env, query.id, "بازگشت به پنل اصلی");
+    await env.LINKDONI_KV.delete("admin_ai_mode:" + id);
+    await env.LINKDONI_KV.delete("admin_ai_task:" + id);
+    await sendText(env, id, "⚙️ پنل مدیریت لینکدونی", { reply_markup: panelKeyboard() });
+    return;
+  }
+
+  if (data === "admin_ai_home") {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "این قابلیت فقط برای مدیران است.");
+      return;
+    }
+    await answerCallback(env, query.id, "پنل هوش مصنوعی");
+    await sendAdminAIPanel(env, id);
+    return;
+  }
+
+  const aiModeMatch = data.match(/^admin_ai_mode:([a-z]+)$/);
+  if (aiModeMatch) {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private" || !ADMIN_AI_MODES[aiModeMatch[1]]) {
+      await answerCallback(env, query.id, "دسترسی یا ابزار معتبر نیست.");
+      return;
+    }
+    await env.LINKDONI_KV.put("admin_ai_mode:" + id, "1");
+    await env.LINKDONI_KV.put("admin_ai_task:" + id, aiModeMatch[1]);
+    await env.LINKDONI_KV.delete("admin_ai_history:" + id);
+    await answerCallback(env, query.id, "ابزار انتخاب شد.");
+    await sendText(env, id, "✅ ابزار «" + aiModeMatch[1] + "» انتخاب شد.\nحالا متن یا درخواستت را بفرست.\n\nبرای تغییر ابزار یا بازگشت، از دکمه زیر استفاده کن.", {
+      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] })
     });
     return;
   }
@@ -1234,12 +1316,22 @@ async function handleMessage(env, message) {
   if (admin && chatId === message.from.id && text && !text.startsWith("/") &&
       (await env.LINKDONI_KV.get("admin_ai_mode:" + userId)) === "1") {
     try {
-      await sendText(env, chatId, "🤖 دارم بررسی می‌کنم...");
-      const answer = await askAdminAI(env, text);
-      await sendText(env, chatId, String(answer).slice(0, 3900));
+      const mode = (await env.LINKDONI_KV.get("admin_ai_task:" + userId)) || "chat";
+      const historyKey = "admin_ai_history:" + userId;
+      const history = JSON.parse((await env.LINKDONI_KV.get(historyKey)) || "[]");
+      await sendText(env, chatId, "🤖 در حال پردازش درخواست...");
+      const answer = await askAdminAI(env, text, mode, history);
+      const cleanAnswer = String(answer).slice(0, 3900);
+      history.push({ role: "user", content: text }, { role: "assistant", content: cleanAnswer });
+      await env.LINKDONI_KV.put(historyKey, JSON.stringify(history.slice(-8)), { expirationTtl: 86400 });
+      await sendText(env, chatId, cleanAnswer, {
+        reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] })
+      });
     } catch (error) {
       console.error("Admin AI failed:", error);
-      await sendText(env, chatId, "⚠️ دستیار فعلاً در دسترس نیست. تنظیم Workers AI را بررسی کن.");
+      await sendText(env, chatId, "⚠️ پاسخ‌گویی هوش مصنوعی ناموفق بود. لاگ Worker را بررسی کن.", {
+        reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "↩️ پنل اصلی ربات", callback_data: "admin_ai_admin_panel" }]] })
+      });
     }
     return;
   }
