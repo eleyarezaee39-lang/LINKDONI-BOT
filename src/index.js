@@ -1719,27 +1719,50 @@ async function handleMessage(env, message) {
   // Public submissions are accepted only in private chats to avoid unsolicited group activity.
   if (message.chat?.type !== "private") return;
 
-  // Basic anti-spam protection for non-admin submitters.
-  // KV is eventually consistent, so this is a practical guard rather than an atomic global lock.
+  // Layered anti-spam protection for public submissions.
+  // KV read/write limits are practical safeguards, not atomic locks under concurrent updates.
   if (!admin) {
-    const rateKey = "submit_rate:" + userId;
     const now = Date.now();
+    const rateKey = "submit_rate:" + userId;
     const day = new Date(now).toISOString().slice(0, 10);
     let rate = {};
     try { rate = JSON.parse((await env.LINKDONI_KV.get(rateKey)) || "{}"); } catch {}
     if (rate.day !== day) rate = { day, count: 0, lastAt: 0 };
+
     const elapsed = now - Number(rate.lastAt || 0);
-    if (elapsed < 15000) {
-      await sendText(env, chatId, "⏳ برای جلوگیری از ارسال تکراری، لطفاً ۱۵ ثانیه صبر کن و سپس پیشنهادت را بفرست.");
+    if (elapsed < 30000) {
+      await sendText(env, chatId, "⏳ محافظ ضد هرزنامه فعاله؛ برای ارسال پیشنهاد بعدی ۳۰ ثانیه صبر کن.");
       return;
     }
-    if (Number(rate.count || 0) >= 15) {
-      await sendText(env, chatId, "⚠️ سقف روزانه ارسال پیشنهادت تکمیل شده است. فردا دوباره می‌توانی پیشنهاد بفرستی.");
+    if (Number(rate.count || 0) >= 10) {
+      await sendText(env, chatId, "🛡️ سقف مجاز ارسال امروزت تکمیل شده است. برای جلوگیری از هرزنامه، فردا دوباره امتحان کن.");
       return;
     }
+
+    // Detect identical text/caption/media submissions from the same user for 10 minutes.
+    const media = message.photo?.at(-1)?.file_unique_id ||
+      message.video?.file_unique_id || message.document?.file_unique_id ||
+      message.animation?.file_unique_id || message.audio?.file_unique_id ||
+      message.voice?.file_unique_id || "";
+    const fingerprintSource = [message.text || "", message.caption || "", media].join("|")
+      .toLowerCase().replace(/\\s+/g, " ").trim();
+    let fingerprint = 2166136261;
+    for (let i = 0; i < fingerprintSource.length; i++) {
+      fingerprint ^= fingerprintSource.charCodeAt(i);
+      fingerprint = Math.imul(fingerprint, 16777619);
+    }
+    const duplicateKey = "submit_duplicate:" + userId + ":" + (fingerprint >>> 0).toString(36);
+    if (fingerprintSource && await env.LINKDONI_KV.get(duplicateKey)) {
+      await sendText(env, chatId, "🚫 این محتوا قبلاً ارسال شده؛ برای جلوگیری از ارسال تکراری، نسخه یکسان تا ۱۰ دقیقه دوباره پذیرفته نمی‌شود.");
+      return;
+    }
+
     rate.lastAt = now;
     rate.count = Number(rate.count || 0) + 1;
     await env.LINKDONI_KV.put(rateKey, JSON.stringify(rate), { expirationTtl: 60 * 60 * 48 });
+    if (fingerprintSource) {
+      await env.LINKDONI_KV.put(duplicateKey, String(now), { expirationTtl: 600 });
+    }
   }
 
   const channels = await getChannels(env);
