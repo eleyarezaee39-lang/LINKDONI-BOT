@@ -16,7 +16,7 @@ function isAdmin(id, env) {
 }
 
 function describeInlineMenu(text, keyboard) {
-  if (!keyboard || !Array.isArray(keyboard.inline_keyboard) || !["sendMessage", "editMessageText"].includes(text ? "editMessageText" : "sendMessage")) return text;
+  if (!keyboard || !Array.isArray(keyboard.inline_keyboard)) return text;
   const descriptions = new Map([
     [/^panel_group:publish$/, "انتشار و زمان‌بندی: انتخاب مقصدها، مدیریت انتشارهای آینده و زمان‌بندی چند پست."],
     [/^panel_group:manage$/, "تنظیمات و کاربران: مدیریت ظاهر دکمه‌ها، دسترسی کاربران و راهنمای ربات."],
