@@ -91,7 +91,7 @@ function publishKeyboard(chatId, messageId, channels) {
   }
   rows.push([{ text: "🕒 زمان‌بندی انتشار", callback_data: `schedule:${chatId}:${messageId}` }]);
   rows.push([{ text: "❌ لغو انتشار", callback_data: `reject:${chatId}:${messageId}` }]);
-  return { inline_keyboard: rows };
+  return adminStyledKeyboard({ inline_keyboard: rows });
 }
 
 async function isAllowed(env, id) {
@@ -118,7 +118,7 @@ function mainMenuKeyboard() {
 }
 
 function panelKeyboard() {
-  return {
+  return adminStyledKeyboard({
     inline_keyboard: [
       [
         { text: "📊 وضعیت ربات", callback_data: "status" },
@@ -131,7 +131,7 @@ function panelKeyboard() {
       [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
       [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
     ],
-  };
+  });
 }
 
 function adminHelpText() {
@@ -285,7 +285,7 @@ async function editPanelMessage(env, query, text, keyboard = panelKeyboard()) {
     chat_id: query.message.chat.id,
     message_id: query.message.message_id,
     text,
-    reply_markup: keyboard,
+    reply_markup: adminStyledKeyboard(keyboard),
     disable_web_page_preview: true,
   });
 }
@@ -424,7 +424,7 @@ function scheduleDestinationKeyboard(channels) {
   }
   rows.push([{ text: "🚀 همه لینکدونی‌ها", callback_data: "schedule_dest:all", style: "success" }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel", style: "danger" }]);
-  return { inline_keyboard: rows };
+  return adminStyledKeyboard({ inline_keyboard: rows });
 }
 
 function scheduleYearKeyboard(year) {
@@ -442,7 +442,7 @@ function scheduleYearKeyboard(year) {
   ]);
   rows.push([{ text: "↩️ بازگشت به تقویم", callback_data: "schedule_back_calendar" }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
-  return { inline_keyboard: rows };
+  return adminStyledKeyboard({ inline_keyboard: rows });
 }
 
 function scheduleMonthKeyboard(year) {
@@ -457,7 +457,7 @@ function scheduleMonthKeyboard(year) {
   rows.push([{ text: "📆 تغییر سال", callback_data: "schedule_years:" + year }]);
   rows.push([{ text: "↩️ بازگشت به تقویم", callback_data: "schedule_back_calendar" }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
-  return { inline_keyboard: rows };
+  return adminStyledKeyboard({ inline_keyboard: rows });
 }
 function scheduleHourKeyboard() {
   const rows = [];
@@ -471,7 +471,7 @@ function scheduleHourKeyboard() {
   }
   rows.push([{ text: "↩️ بازگشت به تقویم", callback_data: "schedule_back_calendar" }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
-  return { inline_keyboard: rows };
+  return adminStyledKeyboard({ inline_keyboard: rows });
 }
 
 function scheduleMinuteKeyboard(hour) {
@@ -484,7 +484,7 @@ function scheduleMinuteKeyboard(hour) {
   }
   rows.push([{ text: "↩️ انتخاب ساعت دیگر", callback_data: "schedule_back_hours" }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
-  return { inline_keyboard: rows };
+  return adminStyledKeyboard({ inline_keyboard: rows });
 }
 
 function scheduledEpoch(day, hour, minute) {
@@ -499,7 +499,7 @@ async function editScheduleMessage(env, query, text, keyboard) {
     chat_id: query.message.chat.id,
     message_id: query.message.message_id,
     text,
-    reply_markup: keyboard,
+    reply_markup: adminStyledKeyboard(keyboard),
     disable_web_page_preview: true
   });
 }
