@@ -677,11 +677,11 @@ async function generateSEOHashtags(env, content) {
 
 function appendSEOHashtags(content, tags, maxLength) {
   const suffix = tags.join(" ");
-  const available = maxLength - suffix.length - 2;
+  const available = maxLength - suffix.length - 1;
   if (available < 20) throw new Error("Post is too long to append hashtags");
   const body = String(content || "").trim();
   const clipped = body.length > available ? body.slice(0, available - 1).trimEnd() + "…" : body;
-  return clipped ? clipped + "\n\n" + suffix : suffix;
+  return clipped ? clipped + "\n" + suffix : suffix;
 }
 
 async function handleCallback(env, query) {
