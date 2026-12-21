@@ -1504,21 +1504,32 @@ async function handleMessage(env, message) {
       const memoryKey = "admin_ai_memory:" + userId;
       const history = JSON.parse((await env.LINKDONI_KV.get(historyKey)) || "[]");
       const memory = JSON.parse((await env.LINKDONI_KV.get(memoryKey)) || "[]");
-      await sendText(env, chatId, "🤖 در حال تحلیل درخواست و آماده‌سازی پاسخ...");
-      const answer = await askAdminAI(env, text, mode, history, memory);
-      const cleanAnswer = String(answer).slice(0, 3900);
-      history.push({ role: "user", content: text }, { role: "assistant", content: cleanAnswer });
-      const safeMemory = [...memory, { role: "user", content: text.slice(0, 900) }, { role: "assistant", content: cleanAnswer.slice(0, 900) }].slice(-24);
-      await env.LINKDONI_KV.put(historyKey, JSON.stringify(history.slice(-8)), { expirationTtl: 86400 });
-      await env.LINKDONI_KV.put(memoryKey, JSON.stringify(safeMemory), { expirationTtl: 60 * 60 * 24 * 30 });
-      await sendText(env, chatId, cleanAnswer, {
-        reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] })
-      });
+      const progressMessage = await sendText(env, chatId, "🤖 در حال آماده‌سازی پاسخ...");
+      try {
+        const answer = await askAdminAI(env, text, mode, history, memory);
+        const cleanAnswer = String(answer).slice(0, 3900);
+        history.push({ role: "user", content: text }, { role: "assistant", content: cleanAnswer });
+        const safeMemory = [...memory, { role: "user", content: text.slice(0, 900) }, { role: "assistant", content: cleanAnswer.slice(0, 900) }].slice(-24);
+        await env.LINKDONI_KV.put(historyKey, JSON.stringify(history.slice(-8)), { expirationTtl: 86400 });
+        await env.LINKDONI_KV.put(memoryKey, JSON.stringify(safeMemory), { expirationTtl: 60 * 60 * 24 * 30 });
+        await tg(env, "editMessageText", {
+          chat_id: chatId,
+          message_id: progressMessage.message_id,
+          text: cleanAnswer,
+          reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] })
+        });
+      } catch (error) {
+        console.error("Admin AI failed:", error);
+        await tg(env, "editMessageText", {
+          chat_id: chatId,
+          message_id: progressMessage.message_id,
+          text: "⚠️ پاسخ‌گویی هوش مصنوعی ناموفق بود. لاگ Worker را بررسی کن.",
+          reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "↩️ پنل اصلی ربات", callback_data: "admin_ai_admin_panel" }]] })
+        });
+      }
     } catch (error) {
-      console.error("Admin AI failed:", error);
-      await sendText(env, chatId, "⚠️ پاسخ‌گویی هوش مصنوعی ناموفق بود. لاگ Worker را بررسی کن.", {
-        reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "🤖 بازگشت به پنل هوش مصنوعی", callback_data: "admin_ai_home" }], [{ text: "↩️ پنل اصلی ربات", callback_data: "admin_ai_admin_panel" }]] })
-      });
+      console.error("Admin AI setup failed:", error);
+      await sendText(env, chatId, "⚠️ اجرای دستیار ناموفق بود. دوباره تلاش کن.");
     }
     return;
   }
@@ -1539,13 +1550,17 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "برای هشتگ‌گذاری هوشمند، همراه عکس یا ویدئو یک توضیح کوتاه هم بفرست تا موضوع پست را تشخیص بدهم.");
       return;
     }
-    await sendText(env, chatId, "🤖 در حال تحلیل موضوع پست و ساخت ۵ هشتگ مرتبط...");
+    const seoProgress = await sendText(env, chatId, "🤖 در حال ساخت ۵ هشتگ مرتبط...");
     let hashtags;
     try {
       hashtags = await generateSEOHashtags(env, content);
     } catch (error) {
       console.error("Automatic SEO hashtag generation failed:", error);
-      await sendText(env, chatId, "⚠️ هوش مصنوعی نتوانست ۵ هشتگ معتبر بسازد. پست هنوز وارد مرحله انتشار نشده؛ لطفاً دوباره ارسالش کن.");
+      await tg(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: seoProgress.message_id,
+        text: "⚠️ ساخت هشتگ ناموفق بود؛ پست وارد مرحله انتشار نشد. دوباره تلاش کن."
+      });
       return;
     }
     const preview = await tg(env, "copyMessage", {
@@ -1570,7 +1585,7 @@ async function handleMessage(env, message) {
         reply_markup: keyboard
       });
     }
-    await sendText(env, chatId, "✅ هوش مصنوعی ۵ هشتگ مرتبط ساخت و به پست اضافه کرد. حالا می‌توانی انتشار فوری یا زمان‌بندی را انتخاب کنی.");
+    try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: seoProgress.message_id }); } catch {}
     return;
   }
 
