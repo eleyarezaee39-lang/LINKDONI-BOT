@@ -355,6 +355,38 @@ function persianCalendarKeyboard(anchor) {
   return { inline_keyboard: rows };
 }
 
+function persianWeekKeyboard(anchor) {
+  const date = new Date(anchor + "T12:00:00Z");
+  const weekStart = new Date(date.getTime() - ((date.getUTCDay() + 1) % 7) * 86400000);
+  const rows = [[
+    { text: "ش", callback_data: "schedule_noop" },
+    { text: "ی", callback_data: "schedule_noop" },
+    { text: "د", callback_data: "schedule_noop" },
+    { text: "س", callback_data: "schedule_noop" },
+    { text: "چ", callback_data: "schedule_noop" },
+    { text: "پ", callback_data: "schedule_noop" },
+    { text: "ج", callback_data: "schedule_noop" }
+  ]];
+  rows.push(Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(weekStart.getTime() + i * 86400000);
+    return {
+      text: new Intl.NumberFormat("fa-IR").format(jalaliDateParts(day).day),
+      callback_data: "schedule_day:" + gregorianIso(day)
+    };
+  }));
+  const p = jalaliDateParts(date);
+  rows.push([
+    { text: "⬅️ هفته قبل", callback_data: "schedule_week:" + gregorianIso(new Date(weekStart.getTime() - 7 * 86400000)) },
+    { text: "هفته بعد ➡️", callback_data: "schedule_week:" + gregorianIso(new Date(weekStart.getTime() + 7 * 86400000)) }
+  ]);
+  rows.push([
+    { text: "📅 نمایش ماه کامل", callback_data: "schedule_month:" + gregorianIso(weekStart) },
+    { text: "📆 انتخاب سال", callback_data: "schedule_years:" + p.year }
+  ]);
+  rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
+  return { inline_keyboard: rows };
+}
+
 function scheduleYearKeyboard(year) {
   const start = Math.floor(year / 12) * 12;
   const rows = [];
@@ -561,8 +593,8 @@ async function handleCallback(env, query) {
       return;
     }
     if (weekMatch) {
-      await answerCallback(env, query.id, "هفته جابه‌جا شد.");
-      await sendScheduleCalendar(env, id, weekMatch[1]);
+      await answerCallback(env, query.id, "نمایش هفته");
+      await sendText(env, id, "🗓 روز موردنظر این هفته را انتخاب کن:", { reply_markup: persianWeekKeyboard(weekMatch[1]) });
       return;
     }
 
