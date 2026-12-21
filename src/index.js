@@ -1716,6 +1716,32 @@ async function handleMessage(env, message) {
     return;
   }
 
+  // Public submissions are accepted only in private chats to avoid unsolicited group activity.
+  if (message.chat?.type !== "private") return;
+
+  // Basic anti-spam protection for non-admin submitters.
+  // KV is eventually consistent, so this is a practical guard rather than an atomic global lock.
+  if (!admin) {
+    const rateKey = "submit_rate:" + userId;
+    const now = Date.now();
+    const day = new Date(now).toISOString().slice(0, 10);
+    let rate = {};
+    try { rate = JSON.parse((await env.LINKDONI_KV.get(rateKey)) || "{}"); } catch {}
+    if (rate.day !== day) rate = { day, count: 0, lastAt: 0 };
+    const elapsed = now - Number(rate.lastAt || 0);
+    if (elapsed < 15000) {
+      await sendText(env, chatId, "⏳ برای جلوگیری از ارسال تکراری، لطفاً ۱۵ ثانیه صبر کن و سپس پیشنهادت را بفرست.");
+      return;
+    }
+    if (Number(rate.count || 0) >= 15) {
+      await sendText(env, chatId, "⚠️ سقف روزانه ارسال پیشنهادت تکمیل شده است. فردا دوباره می‌توانی پیشنهاد بفرستی.");
+      return;
+    }
+    rate.lastAt = now;
+    rate.count = Number(rate.count || 0) + 1;
+    await env.LINKDONI_KV.put(rateKey, JSON.stringify(rate), { expirationTtl: 60 * 60 * 48 });
+  }
+
   const channels = await getChannels(env);
   if (!channels.length) {
     await sendText(env, chatId, "⚠️ هنوز لینکدونی مقصد تنظیم نشده است.");
