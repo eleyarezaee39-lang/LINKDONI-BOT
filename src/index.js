@@ -264,7 +264,7 @@ async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeybo
   return copied;
 }
 
-function groupLinkKeyboard(message, buttonStyle = "primary") {
+function groupLinkKeyboard(message, buttonStyle = "primary", telegramButtonText = "💠𝐉𝐎𝐈𝐍💠عضویت💠") {
   const sources = [
     [message?.text || "", message?.entities || []],
     [message?.caption || "", message?.caption_entities || []],
@@ -301,7 +301,7 @@ function groupLinkKeyboard(message, buttonStyle = "primary") {
   return {
     inline_keyboard: uniqueLinks.map((url) => [{
       text: /^https?:\/\/(?:t\.me|telegram\.me)\//i.test(url)
-        ? "💠𝐉𝐎𝐈𝐍💠عضویت💠"
+        ? telegramButtonText
         : "ورود به لینک",
       style: buttonStyle,
       url,
@@ -639,7 +639,7 @@ async function handleCallback(env, query) {
       sourceChat: item.sourceChat, sourceMessage: item.sourceMessage,
       batchIndex: Number(batchItemMatch[1]),
       batchId: batch.batchId,
-      linkKeyboard: groupLinkKeyboard(item.linkSourceMessage, (await env.LINKDONI_KV.get("link_button_style")) || "primary"),
+      linkKeyboard: groupLinkKeyboard(item.linkSourceMessage, (await env.LINKDONI_KV.get("link_button_style")) || "primary", "💠ورود به گروه💠"),
       linkSourceMessage: item.linkSourceMessage
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
@@ -699,7 +699,7 @@ async function handleCallback(env, query) {
       jobId: crypto.randomUUID(),
       sourceChat: scheduleStart[1],
       sourceMessage: Number(scheduleStart[2]),
-      linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary"),
+      linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary", "💠ورود به گروه💠"),
       linkSourceMessage: {
         text: sourcePreview.text || "",
         entities: sourcePreview.entities || [],
