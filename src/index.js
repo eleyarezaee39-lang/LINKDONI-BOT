@@ -161,6 +161,7 @@ function panelKeyboard() {
       ],
       [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
       [{ text: "🗂 زمان‌بندی چند پست", callback_data: "batch_start" }],
+      [{ text: "🤖 دستیار هوشمند مدیران", callback_data: "admin_ai" }],
       [{ text: "📚 راهنمای کامل ربات", callback_data: "help" }],
     ],
   });
@@ -547,9 +548,32 @@ async function sendScheduleCalendar(env, adminId, anchor) {
     { reply_markup: persianCalendarKeyboard(anchor) });
 }
 
+async function askAdminAI(env, prompt) {
+  if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding AI is not configured");
+  const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+    messages: [
+      { role: "system", content: "تو دستیار فارسی‌زبان مدیران ربات لینکدونی هستی. در ویرایش متن، کپشن، عنوان، هشتگ و ترجمه کمک کن. کوتاه و دقیق پاسخ بده. هیچ‌وقت ادعا نکن پستی منتشر یا زمان‌بندی کرده‌ای. تو اجازه اجرای دستورها یا تغییر تنظیمات ربات را نداری." },
+      { role: "user", content: prompt }
+    ],
+    max_tokens: 700
+  });
+  return result?.response || result?.result || "پاسخی دریافت نشد.";
+}
+
 async function handleCallback(env, query) {
   const id = query.from.id;
   const data = query.data || "";
+
+  if (data === "admin_ai") {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "این قابلیت فقط برای مدیران در گفت‌وگوی خصوصی است.");
+      return;
+    }
+    await env.LINKDONI_KV.put("admin_ai_mode:" + id, "1");
+    await answerCallback(env, query.id, "دستیار هوشمند فعال شد.");
+    await sendText(env, id, "🤖 دستیار هوشمند مدیران فعال شد.\nمتن یا درخواستت را بفرست تا ویرایش، بازنویسی، عنوان‌گذاری، هشتگ‌گذاری یا ترجمه کنم.\n\nبرای خروج دستور /aistop را بفرست.\n\nتوجه: دستیار فقط پیشنهاد متنی می‌دهد و هیچ پستی را منتشر یا زمان‌بندی نمی‌کند.");
+    return;
+  }
 
   if (data === "home_start") {
     if (isAdmin(id, env)) {
@@ -1157,6 +1181,12 @@ async function handleMessage(env, message) {
     return;
   }
 
+  if (admin && chatId === message.from.id && text === "/aistop") {
+    await env.LINKDONI_KV.delete("admin_ai_mode:" + userId);
+    await sendText(env, chatId, "دستیار هوشمند غیرفعال شد.");
+    return;
+  }
+
   if (admin && chatId === message.from.id) {
     const batchKey = "batch_collection:" + userId;
     const batchRaw = await env.LINKDONI_KV.get(batchKey);
@@ -1187,6 +1217,19 @@ async function handleMessage(env, message) {
         return;
       }
     }
+  }
+
+  if (admin && chatId === message.from.id && text && !text.startsWith("/") &&
+      (await env.LINKDONI_KV.get("admin_ai_mode:" + userId)) === "1") {
+    try {
+      await sendText(env, chatId, "🤖 دارم بررسی می‌کنم...");
+      const answer = await askAdminAI(env, text);
+      await sendText(env, chatId, String(answer).slice(0, 3900));
+    } catch (error) {
+      console.error("Admin AI failed:", error);
+      await sendText(env, chatId, "⚠️ دستیار فعلاً در دسترس نیست. تنظیم Workers AI را بررسی کن.");
+    }
+    return;
   }
 
   const channel = await getChannel(env);
