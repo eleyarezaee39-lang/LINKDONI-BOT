@@ -146,38 +146,30 @@ async function askAdminAssistant(env, adminId, prompt) {
     history = JSON.parse((await env.LINKDONI_KV.get(historyKey)) || "[]");
     if (!Array.isArray(history)) history = [];
   } catch { history = []; }
-
   const messages = [
-    {
-      role: "system",
-      content: "تو دستیار راهنمای مدیران ربات تلگرام LINKDONI-BOT هستی. فقط به مدیران کمک فکری، آموزشی و عیب‌یابی بده. هیچ ابزار، دسترسی اجرایی یا اختیار تغییر تنظیمات نداری. هرگز ادعا نکن کاری را در ربات انجام داده‌ای. برای هر تغییر یا اقدام، فقط راهنمایی و پیشنهاد بده و تأکید کن اجرای آن نیازمند تأیید و اقدام صریح مدیر است. به انتشار پست، زمان‌بندی، کانال‌ها، کاربران یا داده‌های ربات دسترسی نداری. اگر از تو خواسته شد اقدامی انجام دهی، مراحل پیشنهادی را توضیح بده و بگو خود مدیر باید پس از بررسی تأیید کند. پاسخ‌ها را فارسی، دقیق و مختصر بنویس."
-    },
+    { role: "system", content: "تو دستیار راهنمای مدیران LINKDONI-BOT هستی. فقط راهنمایی، آموزش و عیب‌یابی ارائه بده. هیچ ابزار یا اختیار اجرایی نداری و هرگز ادعا نکن تغییری انجام داده‌ای. به انتشار، زمان‌بندی، کانال‌ها، کاربران یا تنظیمات دسترسی نداری. برای هر اقدام فقط پیشنهاد بده و بگو اجرای آن منوط به تأیید و اقدام صریح مدیر است. پاسخ‌ها فارسی، دقیق و مختصر باشند." },
     ...history.slice(-8),
     { role: "user", content: prompt.slice(0, 6000) }
   ];
-
-  let response;\n  try {\n    response = await fetch(env.AI_API_URL || "https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Authorization": "Bearer " + env.AI_API_KEY,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: env.AI_MODEL || "gpt-4o-mini",
-      messages,
-      temperature: 0.4,
-      max_tokens: 900
-    })
-  });
+  let response;
+  try {
+    response = await fetch(env.AI_API_URL || "https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + env.AI_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: env.AI_MODEL || "gpt-4o-mini", messages, temperature: 0.4, max_tokens: 900 })
+    });
+  } catch (error) {
+    console.error("Admin AI network error:", error);
+    return "⚠️ اتصال به سرویس هوش مصنوعی برقرار نشد؛ سایر قابلیت‌های ربات مستقل هستند.";
+  }
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 300);
     console.error("Admin AI request failed:", response.status, detail);
-    return "⚠️ ارتباط با سرویس هوش مصنوعی ناموفق بود. تنظیم AI_API_KEY، مدل و اعتبار سرویس را بررسی کن. سایر قابلیت‌های ربات مستقل هستند.";
+    return "⚠️ ارتباط با سرویس هوش مصنوعی ناموفق بود. تنظیم AI_API_KEY، مدل و اعتبار سرویس را بررسی کن.";
   }
   const result = await response.json();
   const answer = result.choices?.[0]?.message?.content?.trim();
   if (!answer) return "⚠️ پاسخ معتبری از سرویس هوش مصنوعی دریافت نشد.";
-
   history = [...history, { role: "user", content: prompt.slice(0, 6000) }, { role: "assistant", content: answer }].slice(-10);
   await env.LINKDONI_KV.put(historyKey, JSON.stringify(history));
   return answer.slice(0, 3900);
