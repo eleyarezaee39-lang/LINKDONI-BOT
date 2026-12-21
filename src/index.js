@@ -398,6 +398,59 @@ function removeVisibleUrls(value) {
     .trim();
 }
 
+function remapEntitiesAfterUrlRemoval(value, entities = []) {
+  const source = String(value || "");
+  const removed = new Uint8Array(source.length);
+  const urlPattern = /https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi;
+  let match;
+  while ((match = urlPattern.exec(source))) {
+    for (let i = match.index; i < match.index + match[0].length; i++) removed[i] = 1;
+  }
+
+  const chars = [];
+  const positions = new Array(source.length);
+  for (let i = 0; i < source.length; i++) {
+    if (removed[i]) continue;
+    const ch = source[i];
+    if ((ch === " " || ch === "\t") && chars.length &&
+        (chars[chars.length - 1].ch === " " || chars[chars.length - 1].ch === "\t")) {
+      positions[i] = chars.length - 1;
+      continue;
+    }
+    if ((ch === " " || ch === "\t") && chars.length &&
+        chars[chars.length - 1].ch === "\n") continue;
+    positions[i] = chars.length;
+    chars.push({ ch, sourceIndex: i });
+  }
+
+  while (chars.length && /\s/.test(chars[0].ch)) chars.shift();
+  while (chars.length && /\s/.test(chars[chars.length - 1].ch)) chars.pop();
+
+  const sourceToOutput = new Array(source.length);
+  for (let out = 0; out < chars.length; out++) sourceToOutput[chars[out].sourceIndex] = out;
+  // Map removed/collapsed positions to the nearest surviving character boundary.
+  let next = chars.length;
+  for (let i = source.length - 1; i >= 0; i--) {
+    if (sourceToOutput[i] === undefined) sourceToOutput[i] = next;
+    else next = sourceToOutput[i];
+  }
+  let previous = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (sourceToOutput[i] === undefined) sourceToOutput[i] = previous;
+    else previous = sourceToOutput[i];
+  }
+
+  return (entities || []).flatMap((entity) => {
+    const start = Number(entity.offset || 0);
+    const end = start + Number(entity.length || 0);
+    if (start < 0 || end > source.length || end <= start) return [];
+    const mappedStart = sourceToOutput[start];
+    const mappedEnd = sourceToOutput[end - 1] + 1;
+    if (mappedEnd <= mappedStart) return [];
+    return [{ ...entity, offset: mappedStart, length: mappedEnd - mappedStart }];
+  });
+}
+
 function automaticHashtags(value, limit = 5) {
   const text = normalizePersianForMatch(String(value || "").replace(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi, " "));
   const existing = new Set((text.match(/#[\p{L}\p{N}_]+/gu) || []).map((tag) => tag.toLowerCase()));
@@ -439,19 +492,27 @@ async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeybo
 
   if (sourceMessage?.text) {
     const original = linkKeyboard ? removeVisibleUrls(sourceMessage.text) : sourceMessage.text;
+    const entities = linkKeyboard
+      ? remapEntitiesAfterUrlRemoval(sourceMessage.text, sourceMessage.entities || [])
+      : (sourceMessage.entities || []);
     await tg(env, "editMessageText", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
       text: original || " ",
+      entities,
       disable_web_page_preview: true,
       ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
     });
   } else if (sourceMessage?.caption) {
     const original = linkKeyboard ? removeVisibleUrls(sourceMessage.caption) : sourceMessage.caption;
+    const entities = linkKeyboard
+      ? remapEntitiesAfterUrlRemoval(sourceMessage.caption, sourceMessage.caption_entities || [])
+      : (sourceMessage.caption_entities || []);
     await tg(env, "editMessageCaption", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
       caption: original || " ",
+      caption_entities: entities,
       ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
     });
   }
@@ -864,6 +925,29 @@ function appendSEOHashtags(content, tags, maxLength) {
   const body = String(content || "").trim();
   const clipped = body.length > available ? body.slice(0, available - 1).trimEnd() + "…" : body;
   return clipped ? clipped + "\n" + suffix : suffix;
+}
+
+function appendSEOHashtagsWithEntities(content, entities, tags, maxLength) {
+  const source = String(content || "");
+  const leading = source.length - source.trimStart().length;
+  const body = source.trim();
+  const suffix = tags.join(" ");
+  const available = maxLength - suffix.length - 1;
+  if (available < 20) throw new Error("Post is too long to append hashtags");
+  const clipped = body.length > available
+    ? body.slice(0, available - 1).trimEnd() + "…"
+    : body;
+  const keptLength = clipped.length;
+  const safeEntities = (entities || []).flatMap((entity) => {
+    const start = Number(entity.offset || 0) - leading;
+    const end = start + Number(entity.length || 0);
+    if (start < 0 || end > keptLength || end <= start) return [];
+    return [{ ...entity, offset: start }];
+  });
+  return {
+    text: clipped ? clipped + "\n" + suffix : suffix,
+    entities: safeEntities
+  };
 }
 
 async function handleCallback(env, query) {
@@ -1880,18 +1964,22 @@ async function handleMessage(env, message) {
     });
     const keyboard = publishKeyboard(chatId, preview.message_id, channels);
     if (message.text) {
+      const prepared = appendSEOHashtagsWithEntities(message.text, message.entities || [], hashtags, 4096);
       await tg(env, "editMessageText", {
         chat_id: chatId,
         message_id: preview.message_id,
-        text: appendSEOHashtags(message.text, hashtags, 4096),
+        text: prepared.text,
+        entities: prepared.entities,
         disable_web_page_preview: true,
         reply_markup: keyboard
       });
     } else {
+      const prepared = appendSEOHashtagsWithEntities(message.caption, message.caption_entities || [], hashtags, 1024);
       await tg(env, "editMessageCaption", {
         chat_id: chatId,
         message_id: preview.message_id,
-        caption: appendSEOHashtags(message.caption, hashtags, 1024),
+        caption: prepared.text,
+        caption_entities: prepared.entities,
         reply_markup: keyboard
       });
     }
