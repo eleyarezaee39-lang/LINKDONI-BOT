@@ -52,6 +52,32 @@ async function getChannels(env) {
   return channels;
 }
 
+function adminStyledKeyboard(keyboard) {
+  if (!keyboard || !Array.isArray(keyboard.inline_keyboard)) return keyboard;
+  const rows = keyboard.inline_keyboard.map((row) => row.map((button) => {
+    const data = button.callback_data || "";
+    let style = "primary";
+    if (/cancel|reject|deny|delete/.test(data)) style = "danger";
+    else if (/all|confirm|publish|approve|setstyle:success/.test(data)) style = "success";
+    return { ...button, style };
+  }));
+
+  // Combine consecutive single-button rows to reduce the panel's vertical height.
+  const compact = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const isCalendarGrid = row.length >= 5 || row.some((b) => /^schedule_day:/.test(b.callback_data || ""));
+    if (row.length === 1 && !isCalendarGrid && i + 1 < rows.length &&
+        rows[i + 1].length === 1 &&
+        !rows[i + 1].some((b) => /^schedule_day:/.test(b.callback_data || ""))) {
+      compact.push([row[0], rows[++i][0]]);
+    } else {
+      compact.push(row);
+    }
+  }
+  return { ...keyboard, inline_keyboard: compact };
+}
+
 function publishKeyboard(chatId, messageId, channels) {
   const rows = channels.map(({ index }) => [{
     text: `📌 ثبت در لینکدونی ${index}`,
