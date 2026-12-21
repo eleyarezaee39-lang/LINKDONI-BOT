@@ -310,6 +310,22 @@ function userHelpText() {
     "برای درخواست دسترسی یا پیگیری پیشنهاد، با مدیر ربات تماس بگیر."
   ].join("\n");
 }
+// Normalize Arabic/Persian character variants for matching only; never rewrite the user's visible post.
+function normalizePersianForMatch(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/[ۀة]/g, "ه")
+    .replace(/[ؤ]/g, "و")
+    .replace(/[إأٱ]/g, "ا")
+    .replace(/[ًٌٍَُِّْـ]/g, "")
+    .replace(/[\u200B\u200C\u200D\uFEFF]/g, "‌")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function removeVisibleUrls(value) {
   return (value || "")
     .replace(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi, "")
@@ -319,7 +335,7 @@ function removeVisibleUrls(value) {
 }
 
 function automaticHashtags(value, limit = 5) {
-  const text = String(value || "").replace(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi, " ");
+  const text = normalizePersianForMatch(String(value || "").replace(/https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi, " "));
   const existing = new Set((text.match(/#[\p{L}\p{N}_]+/gu) || []).map((tag) => tag.toLowerCase()));
   const stopWords = new Set([
     "برای", "این", "اون", "آن", "های", "هایی", "هست", "است", "بود", "شد", "شود",
@@ -766,8 +782,14 @@ async function generateSEOHashtags(env, content) {
     top_p: 0.85
   });
   const response = String(result?.response || result?.result || "");
-  const tags = [...new Set((response.match(/#[\p{L}\p{N}_‌]+/gu) || []).map((tag) => tag.toLowerCase()))].slice(0, 5);
-  if (tags.length !== 5) throw new Error("AI did not return exactly five hashtags");
+  // Accept Persian and Arabic-script hashtag variants, normalize ی/ي and ک/ك,
+  // and strip trailing punctuation without dropping valid Persian letters.
+  const rawTags = response.match(/#[\p{L}\p{M}\p{N}_‌]+/gu) || [];
+  const tags = [...new Set(rawTags.map((tag) => {
+    const normalized = normalizePersianForMatch(tag).replace(/^#/, "").replace(/[^\p{L}\p{M}\p{N}_‌]/gu, "");
+    return normalized ? "#" + normalized : "";
+  }).filter(Boolean))].slice(0, 5);
+  if (tags.length !== 5) throw new Error("AI did not return exactly five valid unique hashtags");
   return tags;
 }
 
@@ -1840,8 +1862,8 @@ async function handleMessage(env, message) {
       message.video?.file_unique_id || message.document?.file_unique_id ||
       message.animation?.file_unique_id || message.audio?.file_unique_id ||
       message.voice?.file_unique_id || "";
-    const fingerprintSource = [message.text || "", message.caption || "", media].join("|")
-      .toLowerCase().replace(/\s+/g, " ").trim();
+    const fingerprintSource = [message.text || "", message.caption || "", media]
+      .map((part) => normalizePersianForMatch(part)).join("|");
     let fingerprint = 2166136261;
     for (let i = 0; i < fingerprintSource.length; i++) {
       fingerprint ^= fingerprintSource.charCodeAt(i);
