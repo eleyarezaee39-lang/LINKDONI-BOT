@@ -1004,8 +1004,8 @@ async function handleCallback(env, query) {
       }
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
-    await answerCallback(env, query.id, "ابتدا زمان انتشار را انتخاب کن.");
-    await sendScheduleCalendar(env, id, gregorianIso(new Date(Date.now() + IRAN_OFFSET_MS)));
+    await answerCallback(env, query.id, "ابتدا لینکدونی مقصد را انتخاب کن.");
+    await editScheduleMessage(env, query, "📌 ابتدا لینکدونی مقصد را برای انتشار انتخاب کن:", scheduleDestinationKeyboard(configuredChannels));
     return;
   }
 
@@ -1141,11 +1141,20 @@ async function handleCallback(env, query) {
         return;
       }
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
-      await answerCallback(env, query.id, "زمان انتخاب شد؛ حالا مقصد را انتخاب کن.");
+      const selected = draft.destinations || [];
+      const label = selected.length === 1 ? "لینکدونی " + selected[0].index : "همه لینکدونی‌ها";
+      await answerCallback(env, query.id, "زمان انتخاب شد.");
       await editScheduleMessage(env, query,
-        "⏰ زمان انتشار: " + draft.persianLabel + " ساعت " + draft.hour + ":" + draft.minute +
-        "\n📌 حالا لینکدونی مقصد را انتخاب کن:",
-        scheduleDestinationKeyboard(await getChannels(env)));
+        "📋 تأیید زمان‌بندی\n\n📅 " + draft.persianLabel +
+        "\n⏰ " + draft.hour + ":" + draft.minute + " به وقت ایران" +
+        "\n📌 مقصد: " + label + "\n\nانتشار را تأیید می‌کنی؟",
+        { inline_keyboard: [
+          [{ text: "✅ تأیید و ثبت زمان‌بندی", callback_data: "schedule_confirm" }],
+          [{ text: "↩️ تغییر ساعت", callback_data: "schedule_back_hours" }],
+          [{ text: "📆 تغییر تاریخ", callback_data: "schedule_back_calendar" }],
+          [{ text: "📌 تغییر مقصد", callback_data: "schedule_back_destination" }],
+          [{ text: "❌ انصراف", callback_data: "schedule_cancel" }]
+        ] });
       return;
     }
     if (data === "schedule_back_destination") {
