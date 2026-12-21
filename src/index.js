@@ -635,6 +635,7 @@ async function handleCallback(env, query) {
     const channels = await getChannels(env);
     if (!channels.length) { await answerCallback(env, query.id, "ابتدا لینکدونی مقصد را تنظیم کن."); return; }
     const draft = {
+      jobId: crypto.randomUUID(),
       sourceChat: item.sourceChat, sourceMessage: item.sourceMessage,
       batchIndex: Number(batchItemMatch[1]),
       batchId: batch.batchId,
@@ -695,6 +696,7 @@ async function handleCallback(env, query) {
     }
     const sourcePreview = query.message;
     const draft = {
+      jobId: crypto.randomUUID(),
       sourceChat: scheduleStart[1],
       sourceMessage: Number(scheduleStart[2]),
       linkKeyboard: groupLinkKeyboard(sourcePreview, (await env.LINKDONI_KV.get("link_button_style")) || "primary"),
@@ -880,7 +882,7 @@ async function handleCallback(env, query) {
       }
       const jobId = draft.batchId && Number.isInteger(draft.batchIndex)
         ? "batch-" + draft.batchId + "-" + draft.batchIndex
-        : crypto.randomUUID();
+        : (draft.jobId || crypto.randomUUID());
       const jobKey = "schedule:" + jobId;
       const existingJob = await env.LINKDONI_KV.get(jobKey);
       if (existingJob) {
