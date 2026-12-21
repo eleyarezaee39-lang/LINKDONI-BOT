@@ -645,6 +645,7 @@ async function handleCallback(env, query) {
     await answerCallback(env, query.id, "بازگشت به پنل اصلی");
     await env.LINKDONI_KV.delete("admin_ai_mode:" + id);
     await env.LINKDONI_KV.delete("admin_ai_task:" + id);
+    await env.LINKDONI_KV.delete("admin_ai_history:" + id);
     await sendText(env, id, "⚙️ پنل مدیریت لینکدونی", { reply_markup: panelKeyboard() });
     return;
   }
@@ -654,6 +655,9 @@ async function handleCallback(env, query) {
       await answerCallback(env, query.id, "این قابلیت فقط برای مدیران است.");
       return;
     }
+    await env.LINKDONI_KV.put("admin_ai_mode:" + id, "1");
+    await env.LINKDONI_KV.put("admin_ai_task:" + id, "chat");
+    await env.LINKDONI_KV.delete("admin_ai_history:" + id);
     await answerCallback(env, query.id, "پنل هوش مصنوعی");
     await sendAdminAIPanel(env, id);
     return;
