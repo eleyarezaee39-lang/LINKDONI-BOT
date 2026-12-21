@@ -110,11 +110,12 @@ async function notifyAdmins(env, text, extra = {}) {
 }
 
 function mainMenuKeyboard() {
-  return {
-    keyboard: [[{ text: "🚀 استارت" }, { text: "📚 راهنما" }]],
-    resize_keyboard: true,
-    is_persistent: true,
-  };
+  return adminStyledKeyboard({
+    inline_keyboard: [[
+      { text: "🚀 صفحه اصلی", callback_data: "home_start" },
+      { text: "📚 راهنما", callback_data: "home_help" }
+    ]]
+  });
 }
 
 function panelKeyboard() {
@@ -381,7 +382,7 @@ function persianCalendarKeyboard(anchor) {
   ]);
   rows.push([{ text: "📆 انتخاب سال", callback_data: "schedule_years:" + p.year }]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
-  return { inline_keyboard: rows };
+  return adminStyledKeyboard({ inline_keyboard: rows });
 }
 
 function persianWeekKeyboard(anchor) {
@@ -413,7 +414,7 @@ function persianWeekKeyboard(anchor) {
     { text: "📆 انتخاب سال", callback_data: "schedule_years:" + p.year }
   ]);
   rows.push([{ text: "❌ انصراف", callback_data: "schedule_cancel" }]);
-  return { inline_keyboard: rows };
+  return adminStyledKeyboard({ inline_keyboard: rows });
 }
 
 function scheduleDestinationKeyboard(channels) {
@@ -515,12 +516,31 @@ async function sendScheduleCalendar(env, adminId, anchor) {
 
 async function handleCallback(env, query) {
   const id = query.from.id;
+  const data = query.data || "";
+
+  if (data === "home_start") {
+    if (isAdmin(id, env)) {
+      await answerCallback(env, query.id, "صفحه اصلی مدیر");
+      await sendText(env, id, "⚙️ پنل مدیریت لینکدونی", { reply_markup: panelKeyboard() });
+    } else if (await isAllowed(env, id)) {
+      await answerCallback(env, query.id, "صفحه اصلی");
+      await sendText(env, id, "سلام! 🌟 پیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
+    } else {
+      await answerCallback(env, query.id, "خوش آمدی");
+      await sendText(env, id, "سلام! در حال حاضر اجازه استفاده از این ربات را نداری.", { reply_markup: mainMenuKeyboard() });
+    }
+    return;
+  }
+  if (data === "home_help") {
+    await answerCallback(env, query.id, "راهنما");
+    await sendText(env, id, isAdmin(id, env) ? adminHelpText() : userHelpText(), { reply_markup: mainMenuKeyboard() });
+    return;
+  }
+
   if (!isAdmin(id, env)) {
     await answerCallback(env, query.id, "⛔ دسترسی مدیریت نداری.");
     return;
   }
-
-  const data = query.data || "";
 
   if (data === "schedule_noop") {
     await answerCallback(env, query.id, "");
@@ -536,7 +556,7 @@ async function handleCallback(env, query) {
     await answerCallback(env, query.id, "حالت انتخاب چند پست فعال شد.");
     await sendText(env, id,
       "🗂 حالت زمان‌بندی چند پست فعال شد.\nپست‌ها را یکی‌یکی برای ربات بفرست. وقتی تمام شد، /batchdone را بفرست.",
-      { reply_markup: { inline_keyboard: [[{ text: "✅ پایان انتخاب پست‌ها", callback_data: "batch_finish" }], [{ text: "❌ لغو", callback_data: "batch_cancel" }]] } }
+      { reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "✅ پایان انتخاب پست‌ها", callback_data: "batch_finish" }], [{ text: "❌ لغو", callback_data: "batch_cancel" }]] }) }
     );
     return;
   }
@@ -1078,7 +1098,7 @@ async function handleMessage(env, message) {
       await env.LINKDONI_KV.put(batchKey, JSON.stringify(batch));
       const rows = batch.items.map((item, index) => [{ text: "🕒 تنظیم زمان پست " + (index + 1), callback_data: "batch_item:" + index }]);
       rows.push([{ text: "❌ لغو کل فهرست", callback_data: "batch_cancel" }]);
-      await sendText(env, chatId, "📋 " + batch.items.length + " پست دریافت شد. برای هرکدام زمان جداگانه تعیین کن:", { reply_markup: { inline_keyboard: rows } });
+      await sendText(env, chatId, "📋 " + batch.items.length + " پست دریافت شد. برای هرکدام زمان جداگانه تعیین کن:", { reply_markup: adminStyledKeyboard({ inline_keyboard: rows }) });
       return;
     }
     if (batchRaw) {
