@@ -114,6 +114,17 @@ async function notifyAdmins(env, text, extra = {}) {
   }
 }
 
+async function listAllKeys(env, prefix) {
+  const keys = [];
+  let cursor;
+  do {
+    const page = await env.LINKDONI_KV.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+    keys.push(...page.keys);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return keys;
+}
+
 function mainMenuKeyboard() {
   return adminStyledKeyboard({
     inline_keyboard: [[
@@ -560,7 +571,7 @@ async function handleCallback(env, query) {
       await answerCallback(env, query.id, "این بخش فقط در گفت‌وگوی خصوصی با ربات فعال است.");
       return;
     }
-    await env.LINKDONI_KV.put("batch_collection:" + id, JSON.stringify({ items: [], collecting: true }));
+    await env.LINKDONI_KV.put("batch_collection:" + id, JSON.stringify({ batchId: crypto.randomUUID(), items: [], collecting: true }));
     await answerCallback(env, query.id, "حالت انتخاب چند پست فعال شد.");
     await sendText(env, id,
       "🗂 حالت زمان‌بندی چند پست فعال شد.\nپست‌ها را یکی‌یکی برای ربات بفرست. وقتی تمام شد، /batchdone را بفرست.",
@@ -582,8 +593,12 @@ async function handleCallback(env, query) {
     const batch = JSON.parse(raw);
     if (!batch.items?.length) { await answerCallback(env, query.id, "هنوز پستی دریافت نشده است."); return; }
     batch.collecting = false;
+    batch.batchId = batch.batchId || crypto.randomUUID();
     await env.LINKDONI_KV.put("batch_collection:" + id, JSON.stringify(batch));
-    const rows = batch.items.map((item, index) => [{ text: "🕒 تنظیم زمان پست " + (index + 1), callback_data: "batch_item:" + index }]);
+    const rows = batch.items.map((item, index) => [{
+      text: item.scheduled ? "✅ پست " + (index + 1) + " زمان‌بندی شد" : "🕒 تنظیم زمان پست " + (index + 1),
+      callback_data: item.scheduled ? "batch_done:" + index : "batch_item:" + index
+    }]);
     rows.push([{ text: "❌ لغو کل فهرست", callback_data: "batch_cancel" }]);
     await answerCallback(env, query.id, "فهرست پست‌ها آماده است.");
     await editScheduleMessage(env, query, "📋 " + batch.items.length + " پست دریافت شد. برای هرکدام زمان جداگانه تعیین کن:", { inline_keyboard: rows });
@@ -597,11 +612,17 @@ async function handleCallback(env, query) {
     const batch = JSON.parse(raw);
     const item = batch.items?.[Number(batchItemMatch[1])];
     if (!item) { await answerCallback(env, query.id, "این پست در فهرست وجود ندارد."); return; }
+    if (item.scheduled || item.scheduling) {
+      await answerCallback(env, query.id, item.scheduled ? "این پست قبلاً زمان‌بندی شده است." : "زمان‌بندی این پست در حال انجام است.");
+      return;
+    }
+    batch.batchId = batch.batchId || crypto.randomUUID();
     const channels = await getChannels(env);
     if (!channels.length) { await answerCallback(env, query.id, "ابتدا لینکدونی مقصد را تنظیم کن."); return; }
     const draft = {
       sourceChat: item.sourceChat, sourceMessage: item.sourceMessage,
       batchIndex: Number(batchItemMatch[1]),
+      batchId: batch.batchId,
       linkKeyboard: groupLinkKeyboard(item.linkSourceMessage, (await env.LINKDONI_KV.get("link_button_style")) || "primary"),
       linkSourceMessage: item.linkSourceMessage
     };
@@ -612,9 +633,9 @@ async function handleCallback(env, query) {
   }
 
   if (data === "schedules") {
-    const listed = await env.LINKDONI_KV.list({ prefix: "schedule:", limit: 1000 });
+    const listedKeys = await listAllKeys(env, "schedule:");
     const active = [];
-    for (const item of listed.keys) {
+    for (const item of listedKeys) {
       const value = await env.LINKDONI_KV.get(item.name);
       if (!value) continue;
       try {
@@ -635,9 +656,12 @@ async function handleCallback(env, query) {
       rows.push([{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]);
       await editPanelMessage(env, query,
         "🕒 زمان‌بندی‌های فعال (به وقت ایران):\n\n" +
-        active.slice(0, 20).map((entry) =>
-          "• " + entry.job.persianLabel + " ساعت " + entry.job.hour + ":" + entry.job.minute + " — لینکدونی ۱"
-        ).join("\n"),
+        active.slice(0, 20).map((entry) => {
+          const destinations = Array.isArray(entry.job.destinations) && entry.job.destinations.length
+            ? entry.job.destinations.map((destination) => "لینکدونی " + destination.index).join("، ")
+            : "لینکدونی " + (entry.job.destinationIndex || 1);
+          return "• " + entry.job.persianLabel + " ساعت " + entry.job.hour + ":" + entry.job.minute + " — " + destinations;
+        }).join("\n"),
         { inline_keyboard: rows });
     }
     return;
@@ -677,7 +701,7 @@ async function handleCallback(env, query) {
   if (data.startsWith("schedule_")) {
     const draftKey = "schedule_draft:" + id;
     const draftRaw = await env.LINKDONI_KV.get(draftKey);
-    const cancelJobMatch = data.match(/^schedule_cancel_job:([a-f0-9-]+)$/i);
+    const cancelJobMatch = data.match(/^schedule_cancel_job:([a-z0-9-]+)$/i);
     if (cancelJobMatch) {
       const key = "schedule:" + cancelJobMatch[1];
       const rawJob = await env.LINKDONI_KV.get(key);
@@ -839,8 +863,19 @@ async function handleCallback(env, query) {
         await editScheduleMessage(env, query, "📌 مقصد انتشار را انتخاب کن:", scheduleDestinationKeyboard(configured));
         return;
       }
-      const jobId = crypto.randomUUID();
+      const jobId = draft.batchId && Number.isInteger(draft.batchIndex)
+        ? "batch-" + draft.batchId + "-" + draft.batchIndex
+        : crypto.randomUUID();
+      const jobKey = "schedule:" + jobId;
+      const existingJob = await env.LINKDONI_KV.get(jobKey);
+      if (existingJob) {
+        await answerCallback(env, query.id, "این پست قبلاً زمان‌بندی شده است.");
+        await env.LINKDONI_KV.delete(draftKey);
+        return;
+      }
       const job = {
+        batchId: draft.batchId || null,
+        batchIndex: Number.isInteger(draft.batchIndex) ? draft.batchIndex : null,
         sourceChat: draft.sourceChat,
         sourceMessage: draft.sourceMessage,
         destinations: selectedDestinations,
@@ -854,7 +889,21 @@ async function handleCallback(env, query) {
         dueAt: draft.dueAt,
         status: "pending"
       };
-      await env.LINKDONI_KV.put("schedule:" + jobId, JSON.stringify(job));
+      await env.LINKDONI_KV.put(jobKey, JSON.stringify(job));
+      if (draft.batchId && Number.isInteger(draft.batchIndex)) {
+        const batchKey = "batch_collection:" + id;
+        const batchRaw = await env.LINKDONI_KV.get(batchKey);
+        if (batchRaw) {
+          const batch = JSON.parse(batchRaw);
+          const batchItem = batch.items?.[draft.batchIndex];
+          if (batchItem) {
+            batchItem.scheduled = true;
+            batchItem.scheduling = false;
+            batchItem.scheduleJobId = jobId;
+            await env.LINKDONI_KV.put(batchKey, JSON.stringify(batch));
+          }
+        }
+      }
       await env.LINKDONI_KV.delete(draftKey);
       await answerCallback(env, query.id, "زمان‌بندی ثبت شد.");
       await editScheduleMessage(env, query,
@@ -914,7 +963,7 @@ async function handleCallback(env, query) {
 
   if (data === "status") {
     const channels = await getChannels(env);
-    const listed = await env.LINKDONI_KV.list({ prefix: "allowed:", limit: 1000 });
+    const listedKeys = await listAllKeys(env, "allowed:");
     const channelLines = Array.from({ length: 5 }, (_, i) => {
       const found = channels.find((x) => x.index === i + 1);
       return `${i + 1}. ${found ? found.channel : "تنظیم نشده"}`;
@@ -922,7 +971,7 @@ async function handleCallback(env, query) {
     await answerCallback(env, query.id, "گزارش آماده شد.");
     await editPanelMessage(env, query,
       "📊 گزارش وضعیت ربات\n\n🗂 لینکدونی‌ها:\n" + channelLines.join("\n") +
-      `\n\n👑 تعداد مدیران: ${adminIds(env).length}\n👥 کاربران مجاز: ${listed.keys.length}`,
+      `\n\n👑 تعداد مدیران: ${adminIds(env).length}\n👥 کاربران مجاز: ${listedKeys.length}`,
       { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] }
     );
     return;
@@ -944,8 +993,8 @@ async function handleCallback(env, query) {
   }
 
   if (data === "users") {
-    const listed = await env.LINKDONI_KV.list({ prefix: "allowed:", limit: 1000 });
-    const ids = listed.keys.map((x) => x.name.slice(8));
+    const listedKeys = await listAllKeys(env, "allowed:");
+    const ids = listedKeys.map((x) => x.name.slice(8));
     await answerCallback(env, query.id, "فهرست کاربران");
     await editPanelMessage(env, query,
       ids.length ? "👥 کاربران مجاز:\n\n" + ids.join("\n") : "👥 هنوز کاربری مجاز نشده است.",
@@ -1049,14 +1098,14 @@ async function handleMessage(env, message) {
 
   if (admin && (text === "/status" || text.startsWith("/status@"))) {
     const channels = await getChannels(env);
-    const listed = await env.LINKDONI_KV.list({ prefix: "allowed:", limit: 1000 });
+    const listedKeys = await listAllKeys(env, "allowed:");
     const channelLines = Array.from({ length: 5 }, (_, i) => {
       const found = channels.find((x) => x.index === i + 1);
       return `${i + 1}. ${found ? found.channel : "تنظیم نشده"}`;
     });
     await sendText(env, chatId,
       "📊 وضعیت ربات\\n\\n🟢 ربات در حال اجراست\\n\\n🗂 مقصدها:\\n" + channelLines.join("\\n") +
-      `\\n\\n👑 مدیران: ${adminIds(env).length}\\n👥 کاربران مجاز: ${listed.keys.length}`,
+      `\\n\\n👑 مدیران: ${adminIds(env).length}\\n👥 کاربران مجاز: ${listedKeys.length}`,
       { reply_markup: { inline_keyboard: [[{ text: "⚙️ بازگشت به پنل", callback_data: "panel" }]] } }
     );
     return;
@@ -1097,8 +1146,8 @@ async function handleMessage(env, message) {
   }
 
   if (admin && text === "/users") {
-    const listed = await env.LINKDONI_KV.list({ prefix: "allowed:", limit: 100 });
-    const ids = listed.keys.map((x) => x.name.slice(8));
+    const listedKeys = await listAllKeys(env, "allowed:");
+    const ids = listedKeys.map((x) => x.name.slice(8));
     await sendText(env, chatId, ids.length ? "👥 کاربران مجاز:\n" + ids.join("\n") : "هنوز کاربری مجاز نشده است.");
     return;
   }
@@ -1183,15 +1232,24 @@ async function handleMessage(env, message) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    const listed = await env.LINKDONI_KV.list({ prefix: "schedule:", limit: 1000 });
-    for (const item of listed.keys) {
+    const listedKeys = await listAllKeys(env, "schedule:");
+    for (const item of listedKeys) {
       const key = item.name;
       const raw = await env.LINKDONI_KV.get(key);
       if (!raw) continue;
       let job;
       try { job = JSON.parse(raw); } catch { continue; }
-      if (job.status !== "pending" || Number(job.dueAt) > Date.now()) continue;
+      const now = Date.now();
+      if (job.status === "processing" && Number(job.processingAt || 0) < now - 10 * 60 * 1000) {
+        job.status = "pending";
+        job.processingAt = null;
+        job.recoveredAt = now;
+        await notifyAdmins(env, "⚠️ یک زمان‌بندی بیش از ۱۰ دقیقه در وضعیت پردازش مانده بود و برای تلاش مجدد آزاد شد. شناسه: " + key.slice(9) + "\nتوجه: اگر انتشار قبلی انجام شده ولی ثبت وضعیت کامل نشده باشد، احتمال ارسال تکراری وجود دارد.");
+      }
+      if (job.status !== "pending" || Number(job.dueAt) > now) continue;
       job.status = "processing";
+      job.processingAt = now;
+      job.attempts = Number(job.attempts || 0) + 1;
       await env.LINKDONI_KV.put(key, JSON.stringify(job));
       try {
         const destinations = Array.isArray(job.destinations) && job.destinations.length
@@ -1211,13 +1269,20 @@ export default {
           }
         }
         if (!results.length) throw new Error("Scheduled publish failed for all destinations");
+        const failedDestinations = destinations.filter((destination) => !results.includes(destination.index));
         job.status = results.length === destinations.length ? "done" : "partial";
         job.publishedAt = Date.now();
+        job.processingAt = null;
         job.publishedDestinations = results;
-        await notifyAdmins(env, "✅ انتشار زمان‌بندی‌شده انجام شد در لینکدونی‌های: " + results.join("، ") + "\n" + job.persianLabel + " ساعت " + job.hour + ":" + job.minute);
+        job.failedDestinations = failedDestinations.map((destination) => destination.index);
+        const timeLabel = job.persianLabel + " ساعت " + job.hour + ":" + job.minute;
+        const successText = results.length ? "✅ موفق: لینکدونی‌های " + results.join("، ") : "✅ انتشار موفقی ثبت نشد.";
+        const failureText = failedDestinations.length ? "\n❌ ناموفق: لینکدونی‌های " + failedDestinations.map((destination) => destination.index).join("، ") : "";
+        await notifyAdmins(env, successText + failureText + "\n" + timeLabel);
       } catch (error) {
         console.error("Scheduled publish failed", key, error);
         job.status = "pending";
+        job.processingAt = null;
         job.lastError = String(error && error.message || error).slice(0, 300);
       }
       await env.LINKDONI_KV.put(key, JSON.stringify(job));
