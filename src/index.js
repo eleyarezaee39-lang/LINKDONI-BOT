@@ -301,7 +301,7 @@ function groupLinkKeyboard(message, buttonStyle = "primary") {
   return {
     inline_keyboard: uniqueLinks.map((url) => [{
       text: /^https?:\/\/(?:t\.me|telegram\.me)\//i.test(url)
-        ? "💠 𝓙𝓸𝓲𝓷 💠"
+        ? "💠𝐉𝐎𝐈𝐍💠عضویت💠"
         : "ورود به لینک",
       style: buttonStyle,
       url,
