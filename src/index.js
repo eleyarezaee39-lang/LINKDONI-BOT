@@ -571,7 +571,25 @@ async function handleCallback(env, query) {
     }
     await env.LINKDONI_KV.put("admin_ai_mode:" + id, "1");
     await answerCallback(env, query.id, "دستیار هوشمند فعال شد.");
-    await sendText(env, id, "🤖 دستیار هوشمند مدیران فعال شد.\nمتن یا درخواستت را بفرست تا ویرایش، بازنویسی، عنوان‌گذاری، هشتگ‌گذاری یا ترجمه کنم.\n\nبرای خروج دستور /aistop را بفرست.\n\nتوجه: دستیار فقط پیشنهاد متنی می‌دهد و هیچ پستی را منتشر یا زمان‌بندی نمی‌کند.");
+    await sendText(env, id, "🤖 دستیار هوشمند مدیران فعال شد.\nمتن یا درخواستت را بفرست تا ویرایش، بازنویسی، عنوان‌گذاری، هشتگ‌گذاری یا ترجمه کنم.\n\nبرای پایان کار، دکمه شیشه‌ای زیر را بزن.\n\nتوجه: دستیار فقط پیشنهاد متنی می‌دهد و هیچ پستی را منتشر یا زمان‌بندی نمی‌کند.", {
+      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "⏹ خاموش کردن دستیار", callback_data: "admin_ai_stop", style: "danger" }]] })
+    });
+    return;
+  }
+
+  if (data === "admin_ai_stop") {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "این قابلیت فقط برای مدیران در گفت‌وگوی خصوصی است.");
+      return;
+    }
+    await env.LINKDONI_KV.delete("admin_ai_mode:" + id);
+    await answerCallback(env, query.id, "دستیار خاموش شد.");
+    await tg(env, "editMessageText", {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      text: "⏹ دستیار هوشمند غیرفعال شد.",
+      reply_markup: { inline_keyboard: [[{ text: "🤖 فعال‌سازی دوباره دستیار", callback_data: "admin_ai", style: "primary" }]] }
+    });
     return;
   }
 
@@ -1178,12 +1196,6 @@ async function handleMessage(env, message) {
     const listedKeys = await listAllKeys(env, "allowed:");
     const ids = listedKeys.map((x) => x.name.slice(8));
     await sendText(env, chatId, ids.length ? "👥 کاربران مجاز:\n" + ids.join("\n") : "هنوز کاربری مجاز نشده است.");
-    return;
-  }
-
-  if (admin && chatId === message.from.id && text === "/aistop") {
-    await env.LINKDONI_KV.delete("admin_ai_mode:" + userId);
-    await sendText(env, chatId, "دستیار هوشمند غیرفعال شد.");
     return;
   }
 
