@@ -1,3 +1,4 @@
+import { ADMIN_APP_HTML, verifyTelegramInitData } from "./admin-app.js";
 const API = "https://api.telegram.org";
 
 function json(data, status = 200) {
@@ -326,7 +327,7 @@ function mainMenuKeyboard() {
   });
 }
 
-function panelKeyboard(group = "root") {
+function panelKeyboard(group = "root", webAppUrl = "") {
   const groups = {
     publish: [
       [{ text: "✍️ انتشار پست جدید", callback_data: "publish_mode" }],
@@ -351,12 +352,14 @@ function panelKeyboard(group = "root") {
       [{ text: "⬅️ بازگشت به دسته‌بندی‌های پنل", callback_data: "panel_group:root" }]
     ] });
   }
-  return adminStyledKeyboard({ inline_keyboard: [
+  const rootRows = [
     [{ text: "📤 انتشار پست ▾", callback_data: "panel_group:publish" }],
     [{ text: "⚙️ تنظیمات و کاربران ▾", callback_data: "panel_group:manage" }],
     [{ text: "📊 وضعیت و ULTRA ▾", callback_data: "panel_group:monitor" }],
     [{ text: "🤖 هوش مصنوعی ▾", callback_data: "panel_group:ai" }]
-  ] });
+  ];
+  if (webAppUrl) rootRows.push([{ text: "🌐 ورود به سایت مدیریت", web_app: { url: webAppUrl } }]);
+  return adminStyledKeyboard({ inline_keyboard: rootRows });
 }
 
 
@@ -1106,7 +1109,7 @@ async function handleCallback(env, query) {
       chat_id: query.message.chat.id,
       message_id: query.message.message_id,
       text: "⚙️ پنل مدیریت لینکدونی\\n\\n" + (panelGroupMatch[1] === "root" ? "یک بخش را انتخاب کن." : "ابزار موردنظر را انتخاب کن."),
-      reply_markup: panelKeyboard(panelGroupMatch[1]),
+      reply_markup: panelKeyboard(panelGroupMatch[1], env.WEBAPP_URL),
       disable_web_page_preview: true
     });
     return;
@@ -1207,7 +1210,7 @@ async function handleCallback(env, query) {
     await env.LINKDONI_KV.delete("admin_ai_mode:" + id);
     await env.LINKDONI_KV.delete("admin_ai_task:" + id);
     await env.LINKDONI_KV.delete("admin_ai_history:" + id);
-    await sendText(env, id, "⚙️ پنل مدیریت لینکدونی", { reply_markup: panelKeyboard() });
+    await sendText(env, id, "⚙️ پنل مدیریت لینکدونی", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
     return;
   }
 
@@ -2345,7 +2348,21 @@ export default {
     }
   },
   async fetch(request, env) {
-    if (request.method === "GET") return new Response("LINKDONI BOT is running.");
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/admin") return new Response(ADMIN_APP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    if (request.method === "POST" && url.pathname === "/api/admin/overview") {
+      try {
+        const body = await request.json();
+        const user = await verifyTelegramInitData(String(body?.initData || ""), env.BOT_TOKEN, adminIds(env));
+        if (!user) return json({ ok: false, error: "هویت مدیر تأیید نشد." }, 401);
+        const channels = await getChannels(env);
+        const scheduleKeys = await listAllKeys(env, "schedule:");
+        const incidents = JSON.parse((await env.LINKDONI_KV.get("guardian:incidents")) || "[]");
+        const heartbeat = Number(await env.LINKDONI_KV.get("ultra_cron_heartbeat") || 0);
+        return json({ ok: true, user: { id: user.id, first_name: user.first_name || "" }, channels: channels.length, schedules: scheduleKeys.length, incidents: Array.isArray(incidents) ? incidents.length : 0, heartbeat: heartbeat ? new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) : null });
+      } catch (error) { console.error("Admin mini app overview failed", error); return json({ ok: false, error: "دریافت اطلاعات پنل ناموفق بود." }, 500); }
+    }
+    if (request.method === "GET" && url.pathname === "/") return new Response("LINKDONI BOT is running.");
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
 
     if (env.WEBHOOK_SECRET) {
