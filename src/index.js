@@ -286,116 +286,117 @@ async function recordUltraEvent(env, event) {
 async function runUltraHealthCheck(env) {
   const startedAt = Date.now();
   const checks = [];
-  const add = (key, label, status, detail, durationMs = 0) => checks.push({
-    key, label, status, detail: String(detail || "").slice(0, 240), durationMs
+
+  async function check(key, label, task) {
+    const at = Date.now();
+    try {
+      const detail = await task();
+      checks.push({ key, label, status: detail?.status || "ok",
+        detail: String(detail?.text || detail || "بررسی موفق بود.").slice(0, 240),
+        durationMs: Date.now() - at });
+    } catch (error) {
+      checks.push({ key, label, status: "error",
+        detail: String(error?.message || error || "خطای نامشخص").slice(0, 240),
+        durationMs: Date.now() - at });
+    }
+  }
+
+  await check("kv", "ذخیره‌سازی KV", async () => {
+    if (!env.LINKDONI_KV) throw new Error("اتصال LINKDONI_KV تنظیم نشده است.");
+    const key = "ultra:probe:" + Date.now() + ":" + Math.floor(Math.random() * 1000000);
+    await env.LINKDONI_KV.put(key, "ok", { expirationTtl: 60 });
+    const value = await env.LINKDONI_KV.get(key);
+    await env.LINKDONI_KV.delete(key);
+    if (value !== "ok") throw new Error("آزمایش خواندن و نوشتن KV ناموفق بود.");
+    return "خواندن، نوشتن و حذف آزمایشی موفق بود.";
   });
 
-  // KV read/write/delete probe uses a unique short-lived diagnostic key only.
-  const kvStarted = Date.now();
-  try {
-    if (!env.LINKDONI_KV) throw new Error("KV binding LINKDONI_KV is missing");
-    const probeKey = "ultra:health-probe:" + crypto.randomUUID();
-    await env.LINKDONI_KV.put(probeKey, "ok", { expirationTtl: 60 });
-    const probe = await env.LINKDONI_KV.get(probeKey);
-    await env.LINKDONI_KV.delete(probeKey);
-    if (probe !== "ok") throw new Error("KV read-after-write verification failed");
-    add("kv", "ذخیره‌سازی KV", "ok", "خواندن، نوشتن و حذف آزمایشی موفق بود.", Date.now() - kvStarted);
-  } catch (error) {
-    add("kv", "ذخیره‌سازی KV", "error", error?.message || error, Date.now() - kvStarted);
-  }
-
-  const telegramStarted = Date.now();
-  try {
+  await check("telegram", "اتصال Telegram Bot API", async () => {
     const me = await tg(env, "getMe", {});
-    add("telegram", "اتصال Telegram Bot API", "ok",
-      "ربات متصل است: @" + String(me?.username || "بدون نام کاربری") + " | شناسه " + String(me?.id || "نامشخص"),
-      Date.now() - telegramStarted);
-  } catch (error) {
-    add("telegram", "اتصال Telegram Bot API", "error", error?.message || error, Date.now() - telegramStarted);
-  }
+    return "ربات متصل است: @" + String(me?.username || "بدون نام کاربری");
+  });
 
-  const webhookStarted = Date.now();
-  try {
+  await check("webhook", "وب‌هوک تلگرام", async () => {
     const info = await tg(env, "getWebhookInfo", {});
     const pending = Number(info?.pending_update_count || 0);
-    const webhookError = String(info?.last_error_message || "");
-    const webhookUrl = Boolean(info?.url);
-    add("webhook", "وب‌هوک تلگرام", webhookError ? "warning" : webhookUrl ? "ok" : "warning",
-      (webhookUrl ? "وب‌هوک ثبت شده" : "وب‌هوک ثبت نشده") +
-      " | آپدیت‌های در انتظار: " + pending +
-      (webhookError ? " | آخرین خطا: " + webhookError.slice(0, 100) : ""),
-      Date.now() - webhookStarted);
-  } catch (error) {
-    add("webhook", "وب‌هوک تلگرام", "error", error?.message || error, Date.now() - webhookStarted);
-  }
+    const lastError = String(info?.last_error_message || "");
+    const configured = Boolean(info?.url);
+    return {
+      status: lastError || !configured ? "warning" : "ok",
+      text: (configured ? "وب‌هوک ثبت شده" : "وب‌هوک ثبت نشده") +
+        " | آپدیت‌های در انتظار: " + pending +
+        (lastError ? " | آخرین خطا: " + lastError.slice(0, 100) : "")
+    };
+  });
 
-  const aiStarted = Date.now();
-  try {
-    if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding AI is missing");
+  await check("ai", "هوش مصنوعی ULTRA", async () => {
+    if (!env.AI || typeof env.AI.run !== "function") {
+      throw new Error("اتصال Workers AI با نام AI تنظیم نشده است.");
+    }
     const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
       messages: [{ role: "user", content: "Reply with exactly: OK" }],
       max_tokens: 8,
       temperature: 0
     });
     const answer = String(result?.response || result?.result || "").trim();
-    if (!answer) throw new Error("AI returned an empty response");
-    add("ai", "هوش مصنوعی ULTRA", "ok", "مدل پاسخ آزمایشی داد: " + answer.slice(0, 80), Date.now() - aiStarted);
-  } catch (error) {
-    add("ai", "هوش مصنوعی ULTRA", "error", error?.message || error, Date.now() - aiStarted);
-  }
+    if (!answer) throw new Error("مدل هوش مصنوعی پاسخ خالی برگرداند.");
+    return "پاسخ آزمایشی مدل: " + answer.slice(0, 80);
+  });
 
-  const cronStarted = Date.now();
-  try {
+  await check("cron", "اجرای زمان‌بند Cron", async () => {
     const raw = await env.LINKDONI_KV.get("ultra_cron_heartbeat");
     const heartbeat = Number(raw || 0);
-    if (!heartbeat) add("cron", "اجرای زمان‌بند Cron", "warning", "هنوز heartbeat ثبت نشده است.", Date.now() - cronStarted);
-    else {
-      const ageMs = Math.max(0, Date.now() - heartbeat);
-      add("cron", "اجرای زمان‌بند Cron", ageMs <= 120000 ? "ok" : "warning",
-        "آخرین اجرا " + Math.round(ageMs / 1000) + " ثانیه قبل؛ " +
-        new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }),
-        Date.now() - cronStarted);
-    }
-  } catch (error) {
-    add("cron", "اجرای زمان‌بند Cron", "error", error?.message || error, Date.now() - cronStarted);
-  }
+    if (!heartbeat) return { status: "warning", text: "هنوز زمان اجرای Cron ثبت نشده است." };
+    const age = Math.max(0, Date.now() - heartbeat);
+    return {
+      status: age <= 120000 ? "ok" : "warning",
+      text: "آخرین اجرا " + Math.round(age / 1000) + " ثانیه قبل؛ " +
+        new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })
+    };
+  });
 
-  const channelStarted = Date.now();
-  try {
+  await check("channels", "مقصدهای انتشار", async () => {
     const channels = await getChannels(env);
-    add("channels", "مقصدهای انتشار", channels.length ? "ok" : "warning",
-      channels.length + " مقصد از ۵ مقصد تنظیم شده است.", Date.now() - channelStarted);
-  } catch (error) {
-    add("channels", "مقصدهای انتشار", "error", error?.message || error, Date.now() - channelStarted);
-  }
+    return {
+      status: channels.length ? "ok" : "warning",
+      text: channels.length + " مقصد از ۵ مقصد تنظیم شده است."
+    };
+  });
 
-  const scheduleStarted = Date.now();
-  try {
+  await check("schedules", "صف زمان‌بندی انتشار", async () => {
     const keys = await listAllKeys(env, "schedule:");
-    const statuses = { pending: 0, processing: 0, done: 0, partial: 0, failed: 0, cancelled: 0 };
+    const counts = { pending: 0, processing: 0, done: 0, partial: 0, failed: 0, cancelled: 0 };
     for (const item of keys) {
       const raw = await env.LINKDONI_KV.get(item.name);
       if (!raw) continue;
       try {
         const job = JSON.parse(raw);
-        if (Object.prototype.hasOwnProperty.call(statuses, job.status)) statuses[job.status]++;
+        if (Object.prototype.hasOwnProperty.call(counts, job.status)) counts[job.status]++;
       } catch {}
     }
-    add("schedules", "صف زمان‌بندی انتشار", "ok",
-      "در انتظار " + statuses.pending + " | پردازش " + statuses.processing +
-      " | موفق " + statuses.done + " | ناقص " + statuses.partial + " | ناموفق " + statuses.failed +
-      " | لغوشده " + statuses.cancelled, Date.now() - scheduleStarted);
-  } catch (error) {
-    add("schedules", "صف زمان‌بندی انتشار", "error", error?.message || error, Date.now() - scheduleStarted);
-  }
+    return "در انتظار " + counts.pending + " | پردازش " + counts.processing +
+      " | موفق " + counts.done + " | ناقص " + counts.partial +
+      " | ناموفق " + counts.failed + " | لغوشده " + counts.cancelled;
+  });
 
-  const failed = checks.filter(x => x.status === "error").length;
-  const warnings = checks.filter(x => x.status === "warning").length;
-  const overall = failed ? "error" : warnings ? "warning" : "ok";
-  const report = { checkedAt: Date.now(), durationMs: Date.now() - startedAt, overall, checks };
+  const failed = checks.filter(item => item.status === "error").length;
+  const warnings = checks.filter(item => item.status === "warning").length;
+  const report = {
+    checkedAt: Date.now(),
+    durationMs: Date.now() - startedAt,
+    overall: failed ? "error" : warnings ? "warning" : "ok",
+    checks
+  };
+
   try {
-    await env.LINKDONI_KV.put("ultra:last_health", JSON.stringify(report), { expirationTtl: 60 * 60 * 24 * 7 });
-    await recordUltraEvent(env, { type: "ultra_health_check", text: "بررسی سلامت ULTRA: " + (failed ? failed + " خطا" : warnings ? warnings + " هشدار" : "همه بررسی‌ها موفق") });
+    await env.LINKDONI_KV.put("ultra:last_health", JSON.stringify(report), {
+      expirationTtl: 7 * 24 * 60 * 60
+    });
+    await recordUltraEvent(env, {
+      type: "ultra_health_check",
+      text: "بررسی سلامت ULTRA: " +
+        (failed ? failed + " خطا" : warnings ? warnings + " هشدار" : "همه بررسی‌ها موفق")
+    });
   } catch (error) {
     console.error("ULTRA health report storage failed", error);
   }
