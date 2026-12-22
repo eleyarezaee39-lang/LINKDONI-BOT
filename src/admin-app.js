@@ -17,7 +17,7 @@ export async function verifyTelegramInitData(initData, botToken, admins) {
   if (!hash || !/^[a-f0-9]{64}$/i.test(hash)) return null;
   params.delete("hash");
   const check = [...params.entries()].sort(([a],[b]) => a.localeCompare(b)).map(([k,v]) => k+"="+v).join("\n");
-  const secret = await hmac(enc.encode(botToken), enc.encode("WebAppData"));
+  const secret = await hmac(enc.encode("WebAppData"), enc.encode(botToken));
   const calculated = hex(await hmac(secret, enc.encode(check)));
   if (!safeEqual(calculated, hash.toLowerCase())) return null;
   const authDate = Number(params.get("auth_date") || 0);
