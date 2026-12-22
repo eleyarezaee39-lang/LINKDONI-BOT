@@ -1940,7 +1940,7 @@ async function handleMessage(env, message) {
   }
 
   if (text.startsWith("/panel") && admin) {
-    await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\n\nاز دکمه‌های زیر برای مدیریت ربات استفاده کن.", { reply_markup: panelKeyboard() });
+    await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\n\nاز دکمه‌های زیر برای مدیریت ربات استفاده کن.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
     return;
   }
 
