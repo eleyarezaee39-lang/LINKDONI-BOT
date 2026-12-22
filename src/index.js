@@ -2349,6 +2349,7 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
+    const appEnv = { ...env, WEBAPP_URL: env.WEBAPP_URL || (url.origin + "/admin") };
     if (request.method === "GET" && url.pathname === "/admin") return new Response(ADMIN_APP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     if (request.method === "POST" && url.pathname === "/api/admin/overview") {
       try {
@@ -2372,8 +2373,8 @@ export default {
 
     try {
       const update = await request.json();
-      if (update.callback_query) await handleCallback(env, update.callback_query);
-      else if (update.message) await handleMessage(env, update.message);
+      if (update.callback_query) await handleCallback(appEnv, update.callback_query);
+      else if (update.message) await handleMessage(appEnv, update.message);
       return json({ ok: true });
     } catch (error) {
       console.error("Update failed:", error);
