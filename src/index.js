@@ -16,6 +16,54 @@ function isAdmin(id, env) {
   return adminIds(env).includes(String(id));
 }
 
+async function schedulePrivateMessageCleanup(env, chatId, messageId, delayMs = 60 * 1000) {
+  if (!env.DB || !chatId || !messageId) return;
+  await ensureD1Fallback(env);
+  await env.DB.exec(
+    "CREATE TABLE IF NOT EXISTS linkdoni_message_cleanup (" +
+    "chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, delete_at INTEGER NOT NULL, " +
+    "attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat_id, message_id))"
+  );
+  await env.DB.prepare(
+    "INSERT INTO linkdoni_message_cleanup (chat_id, message_id, delete_at, attempts) " +
+    "VALUES (?, ?, ?, 0) ON CONFLICT(chat_id, message_id) DO UPDATE SET delete_at=excluded.delete_at, attempts=0"
+  ).bind(String(chatId), Number(messageId), Date.now() + delayMs).run();
+}
+
+async function cleanupExpiredPrivateMessages(env) {
+  if (!env.DB) return;
+  await ensureD1Fallback(env);
+  await env.DB.exec(
+    "CREATE TABLE IF NOT EXISTS linkdoni_message_cleanup (" +
+    "chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, delete_at INTEGER NOT NULL, " +
+    "attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat_id, message_id))"
+  );
+  const due = await env.DB.prepare(
+    "SELECT chat_id, message_id, attempts FROM linkdoni_message_cleanup " +
+    "WHERE delete_at <= ? ORDER BY delete_at LIMIT 100"
+  ).bind(Date.now()).all();
+  for (const item of due.results || []) {
+    try {
+      await tg(env, "deleteMessage", { chat_id: item.chat_id, message_id: Number(item.message_id) });
+      await env.DB.prepare(
+        "DELETE FROM linkdoni_message_cleanup WHERE chat_id = ? AND message_id = ?"
+      ).bind(String(item.chat_id), Number(item.message_id)).run();
+    } catch (error) {
+      const attempts = Number(item.attempts || 0) + 1;
+      if (attempts >= 5) {
+        await env.DB.prepare(
+          "DELETE FROM linkdoni_message_cleanup WHERE chat_id = ? AND message_id = ?"
+        ).bind(String(item.chat_id), Number(item.message_id)).run();
+      } else {
+        await env.DB.prepare(
+          "UPDATE linkdoni_message_cleanup SET attempts = ?, delete_at = ? WHERE chat_id = ? AND message_id = ?"
+        ).bind(attempts, Date.now() + 60 * 1000, String(item.chat_id), Number(item.message_id)).run();
+      }
+      console.warn("Private message cleanup attempt failed", item.chat_id, item.message_id, error);
+    }
+  }
+}
+
 async function tg(env, method, payload) {
   if (!env.BOT_TOKEN) throw new Error("BOT_TOKEN is not configured");
   if (payload?.reply_markup?.inline_keyboard) {
@@ -54,6 +102,13 @@ async function tg(env, method, payload) {
       } catch {}
     }
     throw error;
+  }
+  if (method === "sendMessage" && data.result?.chat?.type === "private" && !payload?.reply_markup) {
+    try {
+      await schedulePrivateMessageCleanup(env, data.result.chat.id, data.result.message_id);
+    } catch (cleanupError) {
+      console.error("Could not schedule temporary bot message cleanup", cleanupError);
+    }
   }
   return data.result;
 }
@@ -2560,6 +2615,12 @@ export default {
       console.error("ULTRA heartbeat failed", error);
       await reportGuardianIncident(env, "cron_heartbeat", error);
     }
+    try {
+      await cleanupExpiredPrivateMessages(env);
+    } catch (cleanupError) {
+      console.error("Private message cleanup scan failed", cleanupError);
+      await reportGuardianIncident(env, "private_message_cleanup", cleanupError);
+    }
     let listedKeys;
     try {
       listedKeys = await listAllKeys(env, "schedule:");
@@ -2796,8 +2857,32 @@ export default {
 
     try {
       const update = await request.json();
-      if (update.callback_query) await handleCallback(appEnv, update.callback_query);
-      else if (update.message) await handleMessage(appEnv, update.message);
+      if (update.callback_query) {
+        await handleCallback(appEnv, update.callback_query);
+      } else if (update.message) {
+        const message = update.message;
+        const privateChat = message.chat?.type === "private";
+        const senderId = String(message.from?.id || "");
+        const admin = isAdmin(senderId, appEnv);
+        const commandText = String(message.text || "").trim();
+        let preserveOriginal = false;
+        if (privateChat && admin && !commandText.startsWith("/") && commandText !== "🚀 استارت") {
+          try {
+            preserveOriginal = (await storage(appEnv).get("admin_publish_mode:" + senderId)) === "1";
+          } catch (cleanupCheckError) {
+            console.error("Could not check admin publish mode before cleanup", cleanupCheckError);
+            preserveOriginal = true;
+          }
+        }
+        await handleMessage(appEnv, message);
+        if (privateChat && !preserveOriginal) {
+          try {
+            await schedulePrivateMessageCleanup(appEnv, message.chat.id, message.message_id);
+          } catch (cleanupError) {
+            console.error("Could not schedule incoming private message cleanup", cleanupError);
+          }
+        }
+      }
       return json({ ok: true });
     } catch (error) {
       console.error("Update failed:", error);
