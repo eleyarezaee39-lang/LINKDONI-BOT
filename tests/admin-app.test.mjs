@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { verifyTelegramInitData } from "../src/admin-app.js";
 
 const token = "123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012345678";
@@ -29,9 +30,13 @@ test("rejects stale init data", async () => {
   assert.equal(await verifyTelegramInitData(data, token, [String(adminId)]), null);
 });
 
-test("admin analytics counts recent events and direct panel publishes only", () => {
-  const source = requireAdminAnalyticsSource();
-  const buildAdminAnalytics = new Function(source + "\\nreturn buildAdminAnalytics;")();
+test("admin analytics counts recent events and direct panel publishes only", async () => {
+  const indexSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = indexSource.indexOf("function buildAdminAnalytics(");
+  const end = indexSource.indexOf("\\n\\nasync function notifyAdmins", start);
+  assert.ok(start >= 0 && end > start, "admin analytics helper must remain in the Worker source");
+  const helper = indexSource.slice(start, end);
+  const buildAdminAnalytics = new Function(helper + "\\nreturn buildAdminAnalytics;")();
   const now = 2_000_000_000_000;
   const day = 24 * 60 * 60 * 1000;
   const result = buildAdminAnalytics([
@@ -43,14 +48,3 @@ test("admin analytics counts recent events and direct panel publishes only", () 
   ], now);
   assert.deepEqual(result, { eventsLast7Days: 2, panelPublishesLast7Days: 1 });
 });
-
-function requireAdminAnalyticsSource() {
-  return "function buildAdminAnalytics(events, now = Date.now()) {" +
-    " const recent = (Array.isArray(events) ? events : []).filter((event) => {" +
-    " const at = Number(event?.at || 0);" +
-    " return at > 0 && at <= now && now - at <= 7 * 24 * 60 * 60 * 1000;" +
-    " });" +
-    " return { eventsLast7Days: recent.length," +
-    " panelPublishesLast7Days: recent.filter((event) => event?.type === \"admin_site_publish\").length };" +
-    " }";
-}
