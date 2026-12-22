@@ -596,7 +596,12 @@ function jalaliDateParts(date) {
 }
 
 function gregorianDayForJalali(year, month, day) {
-  const guess = Date.UTC(year + 621, month < 10 ? month + 2 : month - 10, 15, 12);
+  // Jalali months 1–9 fall in Gregorian year year+621; months 10–12 fall in year+622.
+  // The previous estimate placed Dey–Esfand in January–March of the wrong year,
+  // so the ±50-day search could never find their first day.
+  const gregorianYear = year + (month <= 9 ? 621 : 622);
+  const gregorianMonth = month <= 9 ? month + 2 : month - 10;
+  const guess = Date.UTC(gregorianYear, gregorianMonth, 15, 12);
   for (let offset = -50; offset <= 50; offset++) {
     const candidate = new Date(guess + offset * 86400000);
     const p = jalaliDateParts(candidate);
