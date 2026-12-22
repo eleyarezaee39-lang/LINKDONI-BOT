@@ -1367,7 +1367,12 @@ async function handleCallback(env, query) {
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
     await answerCallback(env, query.id, "ابتدا لینکدونی مقصد را انتخاب کن.");
-    await editScheduleMessage(env, query, "📌 ابتدا لینکدونی مقصد را برای انتشار انتخاب کن:", scheduleDestinationKeyboard(configuredChannels));
+    // Start the scheduling wizard in a dedicated text message.
+    // The source suggestion may contain a photo/video, whose caption editing
+    // can fail or behave inconsistently across Telegram clients and stages.
+    await sendText(env, id, "📌 ابتدا لینکدونی مقصد را برای انتشار انتخاب کن:", {
+      reply_markup: scheduleDestinationKeyboard(configuredChannels)
+    });
     return;
   }
 
