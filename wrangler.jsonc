@@ -11,5 +11,12 @@
       "binding": "LINKDONI_KV",
       "id": "d21f9e4cebd444b3aae28f5b548b80eb"
     }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "linkdoni-db9",
+      "database_id": "434baf3e-ced9-4355-be9b-a5994a428ad6"
+    }
   ]
 }
