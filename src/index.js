@@ -2487,9 +2487,14 @@ export default {
         if (!user) return json({ ok: false, error: "هویت مدیر تأیید نشد." }, 401);
         const action = url.pathname.endsWith("/overview") ? "overview" : String(body.action || "");
         let health = action === "ultra_health" ? await runUltraHealthCheck(env) : null;
-        if (!health) {
-          try { health = JSON.parse((await env.LINKDONI_KV.get("ultra:last_health")) || "null"); }
-          catch { health = null; }
+        if (!health && (action === "overview" || action === "ultra_health")) {
+          try {
+            const savedHealth = await env.LINKDONI_KV.get("ultra:last_health");
+            health = savedHealth ? JSON.parse(savedHealth) : null;
+          } catch (healthReadError) {
+            console.error("Could not load saved ULTRA health report", healthReadError);
+            health = null;
+          }
         }
         if (action === "set_channel") {
           const index = Number(body.index);
