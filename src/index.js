@@ -2522,7 +2522,7 @@ export default {
           job.cancelledAt = Date.now();
           await env.LINKDONI_KV.put(key, JSON.stringify(job));
           await recordUltraEvent(env, { type: "schedule_cancelled", text: "مدیر یک زمان‌بندی را از پنل سایت لغو کرد." });
-        } else if (action !== "overview") {
+        } else if (action !== "overview" && action !== "ultra_health") {
           return json({ ok: false, error: "عملیات ناشناخته است." }, 400);
         }
         const channels = await getChannels(env);
