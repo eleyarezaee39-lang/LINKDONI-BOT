@@ -207,7 +207,9 @@ async function storageGet(env, key, options) {
       String(d1Error.message || d1Error) + " | " + String(kvError.message || kvError));
     throw kvError;
   }
-  if (d1Error) throw d1Error;
+  if (d1Error) {
+    console.error("D1 fallback read unavailable; continuing with KV result", d1Error);
+  }
   return null;
 }
 
@@ -217,8 +219,12 @@ async function storagePut(env, key, value, options = {}) {
     if (env.DB) {
       try {
         await ensureD1Fallback(env);
-        await env.DB.prepare("DELETE FROM linkdoni_kv_fallback WHERE key = ?")
-          .bind(String(key)).run();
+        const stale = await env.DB.prepare("SELECT key FROM linkdoni_kv_fallback WHERE key = ?")
+          .bind(String(key)).first();
+        if (stale) {
+          await env.DB.prepare("DELETE FROM linkdoni_kv_fallback WHERE key = ?")
+            .bind(String(key)).run();
+        }
       } catch (cleanupError) {
         console.error("D1 fallback stale-key cleanup failed", cleanupError);
       }
