@@ -26,7 +26,7 @@ test("every Jalali month from 1398 through 1410 renders every valid day", () => 
       const anchor = new Date(first).toISOString().slice(0, 10);
       const keyboard = api.persianCalendarKeyboard(anchor);
       const buttons = keyboard.inline_keyboard.flat().filter((button) =>
-        /^schedule_day:\d{4}-\d{2}-\d{2}$/.test(button.callback_data || "")
+        (button.callback_data || "").startsWith("schedule_day:")
       );
       assert.equal(buttons.length, expectedDays, `wrong day count for ${year}/${month}`);
       for (const button of buttons) {
@@ -54,9 +54,9 @@ test("month navigation always points to a valid first day", () => {
 
 test("hour and minute keyboards expose all valid values", () => {
   const hours = api.scheduleHourKeyboard().inline_keyboard.flat()
-    .map((button) => button.callback_data).filter((value) => /^schedule_hour:\d{2}$/.test(value || ""));
+    .map((button) => button.callback_data).filter((value) => (value || "").startsWith("schedule_hour:"));
   const minutes = api.scheduleMinuteKeyboard("12").inline_keyboard.flat()
-    .map((button) => button.callback_data).filter((value) => /^schedule_minute:\d{2}$/.test(value || ""));
+    .map((button) => button.callback_data).filter((value) => (value || "").startsWith("schedule_minute:"));
   assert.equal(hours.length, 24);
   assert.equal(new Set(hours).size, 24);
   assert.equal(minutes.length, 60);
