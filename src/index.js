@@ -2605,12 +2605,12 @@ export default {
         const incidentsRaw = await readStoredArray(env, "guardian:incidents");
         const incidents = incidentsRaw.slice(-30).map(x => ({
           at: Number(x.at || 0), category: String(x.category || ""), error: String(x.error || "")
-        })) : [];
+        }));
         const users = (await listAllKeys(env, "allowed:")).map(x => x.name.slice(8)).slice(0, 200);
         const eventsRaw = await readStoredArray(env, "ultra_events");
         const events = eventsRaw.slice(-100).reverse().map(x => ({
           at: Number(x.at || 0), type: String(x.type || ""), text: String(x.text || "")
-        })) : [];
+        }));
         const heartbeat = Number(await env.LINKDONI_KV.get("ultra_cron_heartbeat") || 0);
         return json({
           ok: true,
