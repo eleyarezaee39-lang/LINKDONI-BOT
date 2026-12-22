@@ -279,7 +279,7 @@ async function storageList(env, options = {}) {
     kvError = error;
   }
   // D1 fallback keys are added on the first page; later KV pages keep their own cursor.
-  if (env.DB && !options.cursor) {
+  if (env.DB && !options.cursor && !kvError) {
     try {
       await ensureD1Fallback(env);
       const rows = await env.DB.prepare(
