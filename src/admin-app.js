@@ -118,26 +118,29 @@ function btn(label,fn,danger=false){const b=document.createElement('button');b.c
 function renderHealth(h){if(!h){el('healthSummary').textContent='هنوز گزارشی ثبت نشده؛ بررسی کامل را اجرا کن.';el('healthList').replaceChildren();el('healthMeta').textContent='';return}const labels={ok:'سالم',warning:'نیازمند توجه',error:'خطا'};el('healthSummary').textContent=(h.overall==='ok'?'✅ همه بررسی‌ها موفق بود':h.overall==='warning'?'⚠️ برخی بخش‌ها نیازمند توجه‌اند':'❌ خطا در یک یا چند بخش')+' | '+(h.checks||[]).filter(x=>x.status==='error').length+' خطا، '+(h.checks||[]).filter(x=>x.status==='warning').length+' هشدار';el('healthList').replaceChildren();for(const c of h.checks||[]){const div=document.createElement('div');div.className='item health-check';const left=document.createElement('div');const title=document.createElement('b');title.textContent=c.label;const detail=document.createElement('div');detail.className='muted';detail.textContent=c.detail||'';const meta=document.createElement('div');meta.className='health-meta';meta.textContent='زمان پاسخ: '+Number(c.durationMs||0)+' ms';left.append(title,detail,meta);const status=document.createElement('span');status.className='health-status '+c.status;status.textContent=labels[c.status]||c.status;div.append(left,status);el('healthList').append(div)}el('healthMeta').textContent='زمان بررسی: '+new Date(h.checkedAt).toLocaleString('fa-IR')+' | مدت کل: '+Number(h.durationMs||0)+' ms'}
 async function runHealth(){const b=el('runHealth');b.disabled=true;b.textContent='در حال بررسی سرویس‌ها…';try{const d=await api('ultra_health');renderHealth(d.health);notice('گزارش سلامت ULTRA به‌روز شد')}catch(e){notice(e.message)}finally{b.disabled=false;b.textContent='🩺 اجرای دوباره بررسی سلامت'}}
 let scheduleData = [];
-let calendarMonth = null;
+let calendarAnchorMs = Date.now();
 let selectedScheduleDay = null;
-
 function tehranDateKey(ms) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit"
-  }).formatToParts(new Date(ms));
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms));
   const get = (type) => parts.find((part) => part.type === type)?.value || "00";
   return get("year") + "-" + get("month") + "-" + get("day");
 }
-function tehranMonthLabel(key) {
-  const [year, month] = key.split("-").map(Number);
-  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-    month: "long", year: "numeric", timeZone: "Asia/Tehran"
-  }).format(new Date(Date.UTC(year, month - 1, 15, 12)));
+function jalaliParts(ms) {
+  const parts = new Intl.DateTimeFormat("en-US-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(ms));
+  const get = (type) => Number(parts.find((part) => part.type === type)?.value || 0);
+  return { year: get("year"), month: get("month"), day: get("day") };
+}
+function jalaliMonthStart(anchor) {
+  const base = new Date(anchor);
+  for (let i = 0; i <= 35; i++) {
+    const candidate = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() - i, 12);
+    if (jalaliParts(candidate).day === 1) return candidate;
+  }
+  return Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), 1, 12);
 }
 function shiftCalendarMonth(delta) {
-  const [year, month] = calendarMonth.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1 + delta, 1, 12));
-  calendarMonth = date.getUTCFullYear() + "-" + String(date.getUTCMonth() + 1).padStart(2, "0");
+  const first = jalaliMonthStart(calendarAnchorMs);
+  calendarAnchorMs = first + (delta < 0 ? -12 : 40) * 86400000;
   selectedScheduleDay = null;
   renderScheduleCalendar(scheduleData);
 }
@@ -152,19 +155,21 @@ function scheduleStateLabel(status) {
 }
 async function cancelCalendarSchedule(job) {
   if (!confirm("این زمان‌بندی لغو شود؟")) return;
-  try {
-    await api("cancel_schedule", { id: job.id });
-    notice("زمان‌بندی لغو شد");
-    await load();
-  } catch (error) { notice(error.message); }
+  try { await api("cancel_schedule", { id: job.id }); notice("زمان‌بندی لغو شد"); await load(); }
+  catch (error) { notice(error.message); }
 }
 function renderScheduleCalendar(rows) {
   scheduleData = rows.slice().sort((a, b) => (a.dueAt || 0) - (b.dueAt || 0));
-  if (!calendarMonth) calendarMonth = tehranDateKey(Date.now()).slice(0, 7);
-  const [year, month] = calendarMonth.split("-").map(Number);
-  const first = new Date(Date.UTC(year, month - 1, 1, 12));
-  const daysInMonth = new Date(Date.UTC(year, month, 0, 12)).getUTCDate();
-  const offset = (first.getUTCDay() + 1) % 7;
+  const firstMs = jalaliMonthStart(calendarAnchorMs);
+  const firstParts = jalaliParts(firstMs);
+  const monthKey = firstParts.year + "-" + String(firstParts.month).padStart(2, "0");
+  const firstWeekday = (new Date(firstMs).getUTCDay() + 1) % 7;
+  let daysInMonth = 0;
+  for (let offset = 0; offset < 32; offset++) {
+    const parts = jalaliParts(firstMs + offset * 86400000);
+    if (parts.year !== firstParts.year || parts.month !== firstParts.month) break;
+    daysInMonth++;
+  }
   const byDay = {};
   for (const job of scheduleData) {
     if (!job.dueAt) continue;
@@ -172,34 +177,25 @@ function renderScheduleCalendar(rows) {
     if (!byDay[key]) byDay[key] = [];
     byDay[key].push(job);
   }
-  el("calendarMonth").textContent = tehranMonthLabel(calendarMonth);
+  el("calendarMonth").textContent = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "long", year: "numeric", timeZone: "Asia/Tehran" }).format(new Date(firstMs));
   const grid = el("calendarGrid");
   grid.replaceChildren();
   for (const label of ["ش", "ی", "د", "س", "چ", "پ", "ج"]) {
-    const heading = document.createElement("div");
-    heading.className = "calendar-weekday";
-    heading.textContent = label;
-    grid.append(heading);
+    const heading = document.createElement("div"); heading.className = "calendar-weekday"; heading.textContent = label; grid.append(heading);
   }
-  for (let i = 0; i < offset; i++) {
-    const blank = document.createElement("div");
-    blank.className = "calendar-cell empty";
-    grid.append(blank);
+  for (let i = 0; i < firstWeekday; i++) {
+    const blank = document.createElement("div"); blank.className = "calendar-cell empty"; grid.append(blank);
   }
   for (let day = 1; day <= daysInMonth; day++) {
-    const key = year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
-    const cell = document.createElement("button");
-    cell.type = "button";
-    cell.className = "calendar-cell";
+    const ms = firstMs + (day - 1) * 86400000;
+    const key = tehranDateKey(ms);
+    const cell = document.createElement("button"); cell.type = "button"; cell.className = "calendar-cell";
     if (key === tehranDateKey(Date.now())) cell.classList.add("today");
     if (key === selectedScheduleDay) cell.classList.add("selected");
-    const number = document.createElement("b");
-    number.textContent = new Intl.NumberFormat("fa-IR").format(day);
-    cell.append(number);
+    const number = document.createElement("b"); number.textContent = new Intl.NumberFormat("fa-IR").format(day); cell.append(number);
     const jobs = byDay[key] || [];
     if (jobs.length) {
-      const dots = document.createElement("span");
-      dots.className = "calendar-dots";
+      const dots = document.createElement("span"); dots.className = "calendar-dots";
       for (const job of jobs.slice(0, 4)) {
         const dot = document.createElement("i");
         if (job.status === "done") dot.className = "done";
@@ -208,89 +204,48 @@ function renderScheduleCalendar(rows) {
       }
       cell.append(dots);
     }
-    cell.onclick = () => {
-      selectedScheduleDay = key;
-      renderScheduleCalendar(scheduleData);
-    };
+    cell.onclick = () => { selectedScheduleDay = key; renderScheduleCalendar(scheduleData); };
     grid.append(cell);
   }
-  const title = selectedScheduleDay
-    ? "انتشارهای " + new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
-        dateStyle: "full", timeZone: "Asia/Tehran"
-      }).format(new Date(selectedScheduleDay + "T12:00:00Z"))
-    : "انتشارهای این ماه";
-  el("calendarDayTitle").textContent = title;
-  const list = el("scheduleList");
-  list.replaceChildren();
-  const visible = scheduleData.filter((job) => {
-    if (!job.dueAt || tehranDateKey(job.dueAt).slice(0, 7) !== calendarMonth) return false;
-    return !selectedScheduleDay || tehranDateKey(job.dueAt) === selectedScheduleDay;
-  });
+  el("calendarDayTitle").textContent = selectedScheduleDay
+    ? "انتشارهای " + new Intl.DateTimeFormat("fa-IR-u-ca-persian", { dateStyle: "full", timeZone: "Asia/Tehran" }).format(new Date(selectedScheduleDay + "T12:00:00Z"))
+    : "انتشارهای " + el("calendarMonth").textContent;
+  const list = el("scheduleList"); list.replaceChildren();
+  const visible = scheduleData.filter((job) => job.dueAt && jalaliParts(job.dueAt).year === firstParts.year && jalaliParts(job.dueAt).month === firstParts.month && (!selectedScheduleDay || tehranDateKey(job.dueAt) === selectedScheduleDay));
   if (!visible.length) {
-    list.textContent = selectedScheduleDay
-      ? "برای این روز زمان‌بندی‌ای ثبت نشده است."
-      : "در این ماه زمان‌بندی‌ای ثبت نشده است.";
+    list.textContent = selectedScheduleDay ? "برای این روز زمان‌بندی‌ای ثبت نشده است." : "در این ماه زمان‌بندی‌ای ثبت نشده است.";
     return;
   }
   for (const job of visible) {
-    const card = document.createElement("div");
-    card.className = "schedule-card";
-    const head = document.createElement("div");
-    head.className = "schedule-card-head";
-    const titleNode = document.createElement("b");
-    titleNode.textContent = (job.hour || "--") + ":" + (job.minute || "--") + " | " + (job.destinations || "");
-    const state = document.createElement("span");
-    state.className = "schedule-state";
-    state.textContent = scheduleStateLabel(job.status);
+    const card = document.createElement("div"); card.className = "schedule-card";
+    const head = document.createElement("div"); head.className = "schedule-card-head";
+    const titleNode = document.createElement("b"); titleNode.textContent = (job.hour || "--") + ":" + (job.minute || "--") + " | " + (job.destinations || "");
+    const state = document.createElement("span"); state.className = "schedule-state"; state.textContent = scheduleStateLabel(job.status);
     head.append(titleNode, state);
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.textContent = (job.label || "زمان‌بندی") + " · " + job.id;
+    const meta = document.createElement("div"); meta.className = "meta"; meta.textContent = (job.label || "زمان‌بندی") + " · " + job.id;
     card.append(head, meta);
     if (job.status === "pending") {
-      const actions = document.createElement("div");
-      actions.className = "schedule-actions";
-      const editButton = btn("ویرایش زمان", () => openScheduleEditor(job));
-      const cancelButton = btn("لغو انتشار", () => cancelCalendarSchedule(job), true);
-      actions.append(editButton, cancelButton);
+      const actions = document.createElement("div"); actions.className = "schedule-actions";
+      actions.append(btn("ویرایش زمان", () => openScheduleEditor(job)), btn("لغو انتشار", () => cancelCalendarSchedule(job), true));
       card.append(actions);
     }
     list.append(card);
   }
 }
 function openScheduleEditor(job) {
-  const box = el("scheduleEditor");
-  box.hidden = false;
-  box.replaceChildren();
-  const heading = document.createElement("b");
-  heading.textContent = "ویرایش زمان انتشار";
-  const dateLabel = document.createElement("label");
-  dateLabel.textContent = "تاریخ (انتخاب‌گر گوشی؛ میلادی)";
-  const date = document.createElement("input");
-  date.type = "date";
-  date.value = job.day || tehranDateKey(job.dueAt || Date.now());
-  const timeLabel = document.createElement("label");
-  timeLabel.textContent = "ساعت تهران";
-  const time = document.createElement("input");
-  time.type = "time";
-  time.value = (job.hour || "00") + ":" + (job.minute || "00");
-  const actions = document.createElement("div");
-  actions.className = "row";
-  const save = btn("ذخیره زمان جدید", async () => {
-    if (!date.value || !time.value) {
-      notice("تاریخ و ساعت را کامل کن");
-      return;
-    }
+  const box = el("scheduleEditor"); box.hidden = false; box.replaceChildren();
+  const heading = document.createElement("b"); heading.textContent = "ویرایش زمان انتشار";
+  const dateLabel = document.createElement("label"); dateLabel.textContent = "تاریخ (انتخاب‌گر گوشی؛ میلادی)";
+  const date = document.createElement("input"); date.type = "date"; date.value = tehranDateKey(job.dueAt || Date.now());
+  const timeLabel = document.createElement("label"); timeLabel.textContent = "ساعت تهران";
+  const time = document.createElement("input"); time.type = "time"; time.value = (job.hour || "00") + ":" + (job.minute || "00");
+  const actions = document.createElement("div"); actions.className = "row";
+  actions.append(btn("ذخیره زمان جدید", async () => {
+    if (!date.value || !time.value) { notice("تاریخ و ساعت را کامل کن"); return; }
     const [hour, minute] = time.value.split(":");
-    try {
-      await api("update_schedule", { id: job.id, day: date.value, hour, minute });
-      box.hidden = true;
-      notice("زمان انتشار به‌روزرسانی شد");
-      await load();
-    } catch (error) { notice(error.message); }
-  });
-  const close = btn("بستن", () => { box.hidden = true; }, true);
-  actions.append(save, close);
+    try { await api("update_schedule", { id: job.id, day: date.value, hour, minute }); box.hidden = true; notice("زمان انتشار به‌روزرسانی شد"); await load(); }
+    catch (error) { notice(error.message); }
+  }), btn("بستن", () => { box.hidden = true; }, true));
   box.append(heading, dateLabel, date, timeLabel, time, actions);
 }
 async function load(){if(busy)return;busy=true;try{const d=await api('overview');renderHealth(d.health);el('welcome').innerHTML='';const auth=document.createElement('span');auth.className='auth-ok';auth.textContent='✓ هویت مدیر تأیید شد';const who=document.createElement('span');who.className='muted';who.textContent=(d.user.first_name||'مدیر')+' | شناسه: '+d.user.id;el('welcome').append(auth,who);el('channelsCount').textContent=d.channels.length;el('schedulesCount').textContent=d.schedules.filter(x=>x.status==='pending').length;el('incidentsCount').textContent=d.incidents.length;el('events7dCount').textContent=Number(d.analytics?.eventsLast7Days||0);el('panelPublishes7dCount').textContent=Number(d.analytics?.panelPublishesLast7Days||0);el('state').textContent='متصل';el('channelsList').replaceChildren();for(const c of d.channels){const b=btn('انتخاب',()=>{el('channelIndex').value=String(c.index);el('channelValue').value=c.channel});el('channelsList').append(item('لینکدونی '+c.index+' — '+c.channel,b))}if(!d.channels.length)el('channelsList').textContent='هنوز مقصدی تنظیم نشده است.';renderScheduleCalendar(d.schedules||[]);el('usersList').textContent=d.users.length?d.users.join('، '):'کاربر مجازی ثبت نشده است.';el('incidentList').replaceChildren();for(const x of d.incidents.slice(-15).reverse())el('incidentList').append(item(new Date(x.at).toLocaleString('fa-IR')+' — '+(x.category||'خطا')+' — '+(x.error||'')));if(!d.incidents.length)el('incidentList').textContent='گزارش خطایی ثبت نشده است.';el('eventList').replaceChildren();for(const x of (d.events||[]).slice(0,25)){const wrap=document.createElement('div');wrap.className='report-event';const time=document.createElement('time');time.textContent=x.at?new Date(x.at).toLocaleString('fa-IR'):'زمان نامشخص';const body=document.createElement('div');body.textContent=x.text||x.type||'رویداد ULTRA';wrap.append(time,body);el('eventList').append(wrap)}if(!(d.events||[]).length)el('eventList').textContent='هنوز رویدادی ثبت نشده است.';el('heartbeat').textContent='آخرین اجرای Cron: '+(d.heartbeat||'ثبت نشده')}catch(e){el('state').textContent='خطا';el('welcome').innerHTML='';const auth=document.createElement('span');auth.className='auth-bad';auth.textContent='✕ '+(e.message||'تأیید هویت یا ارتباط ناموفق بود');el('welcome').append(auth);for(const id of ['channelsList','scheduleList','usersList','incidentList','eventList']){if(el(id)&&el(id).textContent.includes('در حال دریافت'))el(id).textContent='دریافت اطلاعات ناموفق بود؛ اتصال تلگرام و دسترسی مدیر را بررسی کن.'}notice(e.message)}finally{busy=false}}
