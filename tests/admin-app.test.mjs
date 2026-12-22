@@ -48,3 +48,43 @@ test("admin analytics counts recent events and direct panel publishes only", asy
   ], now);
   assert.deepEqual(result, { eventsLast7Days: 2, panelPublishesLast7Days: 1 });
 });
+
+
+test("GPT-OSS is selected as the primary Workers AI model", async () => {
+  const indexSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = indexSource.indexOf("async function runAIWithFallback(");
+  const end = indexSource.indexOf("\n\nasync function notifyAdmins", start);
+  assert.ok(start >= 0 && end > start, "AI fallback helper must remain in the Worker source");
+  const helper = indexSource.slice(start, end);
+  const runAIWithFallback = new Function(helper + "\nreturn runAIWithFallback;")();
+  const calls = [];
+  const result = await runAIWithFallback({
+    AI: { run: async (model) => { calls.push(model); return { response: "primary response" }; } }
+  }, { messages: [{ role: "user", content: "test" }] });
+  assert.equal(result.response, "primary response");
+  assert.equal(result.model, "@cf/openai/gpt-oss-120b");
+  assert.deepEqual(calls, ["@cf/openai/gpt-oss-120b"]);
+});
+
+test("Llama fallback is used when GPT-OSS fails", async () => {
+  const indexSource = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const start = indexSource.indexOf("async function runAIWithFallback(");
+  const end = indexSource.indexOf("\n\nasync function notifyAdmins", start);
+  assert.ok(start >= 0 && end > start, "AI fallback helper must remain in the Worker source");
+  const helper = indexSource.slice(start, end);
+  const runAIWithFallback = new Function(helper + "\nreturn runAIWithFallback;")();
+  const calls = [];
+  const result = await runAIWithFallback({
+    AI: { run: async (model) => {
+      calls.push(model);
+      if (model === "@cf/openai/gpt-oss-120b") throw new Error("temporarily unavailable");
+      return { response: "fallback response" };
+    } }
+  }, { messages: [{ role: "user", content: "test" }] });
+  assert.equal(result.response, "fallback response");
+  assert.equal(result.model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  assert.deepEqual(calls, [
+    "@cf/openai/gpt-oss-120b",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+  ]);
+});
