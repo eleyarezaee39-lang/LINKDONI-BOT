@@ -84,7 +84,7 @@ async function tg(env, method, payload) {
   if (payload?.reply_markup?.inline_keyboard) {
     payload = { ...payload, reply_markup: adminStyledKeyboard(payload.reply_markup) };
   }
-  if (payload?.reply_markup?.inline_keyboard && (method === "sendMessage" || method === "editMessageText")) {
+  if (payload?.reply_markup?.inline_keyboard && (method === "sendMessage" || method === "editMessageText") && isAdmin(payload.chat_id, env)) {
     payload = { ...payload, text: describeInlineMenu(payload.text, payload.reply_markup) };
   }
   const response = await fetch(`${API}/bot${env.BOT_TOKEN}/${method}`, {
