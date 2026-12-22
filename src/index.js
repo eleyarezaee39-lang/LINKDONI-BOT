@@ -2790,6 +2790,35 @@ export default {
           if (!/^\\d{5,20}$/.test(userId) || adminIds(env).includes(userId)) return json({ ok: false, error: "شناسه کاربر معتبر نیست یا متعلق به مدیر است." }, 400);
           await setAllowed(env, userId, action === "allow_user");
           await recordUltraEvent(env, { type: action, text: "دسترسی کاربر " + userId + (action === "allow_user" ? " فعال شد." : " لغو شد.") });
+        } else if (action === "update_schedule") {
+          const id = String(body.id || "");
+          const day = String(body.day || "");
+          const hour = String(body.hour || "");
+          const minute = String(body.minute || "");
+          if (!/^[a-z0-9-]{8,50}$/i.test(id) || /^\d{4}-\d{2}-\d{2}$/.test(day) === false ||
+              /^(?:[01]\d|2[0-3])$/.test(hour) === false || /^[0-5]\d$/.test(minute) === false) {
+            return json({ ok: false, error: "تاریخ یا ساعت واردشده معتبر نیست." }, 400);
+          }
+          const key = "schedule:" + id;
+          const raw = await storage(env).get(key);
+          if (!raw) return json({ ok: false, error: "زمان‌بندی پیدا نشد." }, 404);
+          const job = JSON.parse(raw);
+          if (job.status !== "pending") return json({ ok: false, error: "فقط زمان‌بندی در انتظار قابل ویرایش است." }, 409);
+          const dueAt = scheduledEpoch(day, hour, minute);
+          if (!Number.isFinite(dueAt) || dueAt <= Date.now() + 60000) {
+            return json({ ok: false, error: "زمان جدید باید حداقل یک دقیقه در آینده باشد." }, 400);
+          }
+          const date = new Date(day + "T12:00:00Z");
+          job.day = day;
+          job.hour = hour;
+          job.minute = minute;
+          job.dueAt = dueAt;
+          job.persianLabel = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+            timeZone: IRAN_TIMEZONE, dateStyle: "long"
+          }).format(date);
+          job.updatedAt = Date.now();
+          await storage(env).put(key, JSON.stringify(job));
+          await recordUltraEvent(env, { type: "schedule_updated", text: "مدیر زمان یک انتشار زمان‌بندی‌شده را از پنل تغییر داد." });
         } else if (action === "cancel_schedule") {
           const id = String(body.id || "");
           if (!/^[a-z0-9-]{8,50}$/i.test(id)) return json({ ok: false, error: "شناسه زمان‌بندی معتبر نیست." }, 400);
@@ -2817,6 +2846,8 @@ export default {
               id: item.name.slice(9),
               status: String(job.status || "unknown"),
               label: String(job.persianLabel || job.day || "زمان‌بندی"),
+              day: String(job.day || ""),
+              dueAt: Number(job.dueAt || 0),
               hour: String(job.hour || ""),
               minute: String(job.minute || ""),
               destinations: (Array.isArray(job.destinations) ? job.destinations.map(x => "لینکدونی " + x.index).join("، ") : "لینکدونی " + (job.destinationIndex || 1))
