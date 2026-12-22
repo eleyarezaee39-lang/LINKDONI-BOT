@@ -149,6 +149,147 @@ async function setAdminMenuButton(env, chatId) {
   }
 }
 
+async 
+const d1FallbackReady = new WeakMap();
+
+async function ensureD1Fallback(env) {
+  if (!env.DB) throw new Error("D1 binding DB is not configured; KV quota fallback is unavailable.");
+  let ready = d1FallbackReady.get(env.DB);
+  if (!ready) {
+    ready = env.DB.exec(
+      "CREATE TABLE IF NOT EXISTS linkdoni_kv_fallback (" +
+      "key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER, updated_at INTEGER NOT NULL)"
+    ).then(() => env.DB.exec(
+      "CREATE INDEX IF NOT EXISTS idx_linkdoni_kv_fallback_expiry ON linkdoni_kv_fallback(expires_at)"
+    ));
+    d1FallbackReady.set(env.DB, ready);
+  }
+  try {
+    await ready;
+  } catch (error) {
+    d1FallbackReady.delete(env.DB);
+    throw error;
+  }
+}
+
+function isKvCapacityError(error) {
+  return /limit exceeded|quota exceeded|write limit|too many writes|daily.*limit/i
+    .test(String(error?.message || error || ""));
+}
+
+async function d1FallbackGet(env, key) {
+  await ensureD1Fallback(env);
+  const row = await env.DB.prepare(
+    "SELECT value, expires_at FROM linkdoni_kv_fallback WHERE key = ?"
+  ).bind(String(key)).first();
+  if (!row) return null;
+  if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) {
+    await env.DB.prepare("DELETE FROM linkdoni_kv_fallback WHERE key = ?")
+      .bind(String(key)).run();
+    return null;
+  }
+  return row.value;
+}
+
+async function storageGet(env, key, options) {
+  let kvError;
+  try {
+    const value = await storage(env).get(key, options);
+    if (value !== null && value !== undefined) return value;
+  } catch (error) {
+    kvError = error;
+  }
+  try {
+    const fallback = await d1FallbackGet(env, key);
+    if (fallback !== null) return fallback;
+  } catch (d1Error) {
+    if (kvError) throw new Error("KV read failed and D1 fallback failed: " +
+      String(kvError.message || kvError) + " | " + String(d1Error.message || d1Error));
+    throw d1Error;
+  }
+  if (kvError) throw kvError;
+  return null;
+}
+
+async function storagePut(env, key, value, options = {}) {
+  try {
+    await env.LINKDONI_KV.put(key, value, options);
+    if (env.DB) {
+      try {
+        await ensureD1Fallback(env);
+        await env.DB.prepare("DELETE FROM linkdoni_kv_fallback WHERE key = ?")
+          .bind(String(key)).run();
+      } catch (cleanupError) {
+        console.error("D1 fallback stale-key cleanup failed", cleanupError);
+      }
+    }
+    return;
+  } catch (error) {
+    if (!isKvCapacityError(error)) throw error;
+    console.warn("KV write capacity reached; switching this key to D1:", key);
+    await ensureD1Fallback(env);
+    const ttl = Number(options?.expirationTtl || 0);
+    const expiresAt = ttl > 0 ? Date.now() + ttl * 1000 : null;
+    await env.DB.prepare(
+      "INSERT INTO linkdoni_kv_fallback (key, value, expires_at, updated_at) " +
+      "VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET " +
+      "value=excluded.value, expires_at=excluded.expires_at, updated_at=excluded.updated_at"
+    ).bind(String(key), String(value), expiresAt, Date.now()).run();
+  }
+}
+
+async function storageDelete(env, key) {
+  let kvError;
+  try {
+    await env.LINKDONI_KV.delete(key);
+  } catch (error) {
+    kvError = error;
+    if (!isKvCapacityError(error)) throw error;
+  }
+  if (env.DB) {
+    await ensureD1Fallback(env);
+    await env.DB.prepare("DELETE FROM linkdoni_kv_fallback WHERE key = ?")
+      .bind(String(key)).run();
+  } else if (kvError) {
+    throw kvError;
+  }
+}
+
+async function storageList(env, options = {}) {
+  const prefix = String(options.prefix || "");
+  const merged = new Map();
+  let kvError;
+  try {
+    const page = await env.LINKDONI_KV.list(options);
+    for (const item of page.keys || []) merged.set(item.name, item);
+  } catch (error) {
+    kvError = error;
+    if (!isKvCapacityError(error)) throw error;
+  }
+  if (env.DB) {
+    await ensureD1Fallback(env);
+    const rows = await env.DB.prepare(
+      "SELECT key FROM linkdoni_kv_fallback " +
+      "WHERE substr(key, 1, ?) = ? AND (expires_at IS NULL OR expires_at > ?) " +
+      "ORDER BY key LIMIT 1000"
+    ).bind(prefix.length, prefix, Date.now()).all();
+    for (const row of rows.results || []) merged.set(row.key, { name: row.key });
+  } else if (kvError) {
+    throw kvError;
+  }
+  const keys = [...merged.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return { keys, list_complete: true, cursor: undefined };
+}
+
+function storage(env) {
+  return {
+    get: (key, options) => storageGet(env, key, options),
+    put: (key, value, options) => storagePut(env, key, value, options),
+    delete: (key) => storageDelete(env, key),
+    list: (options) => storageList(env, options)
+  };
+}
+
 async function getChannel(env, index = 1) {
   return env.LINKDONI_KV.get(index === 1 ? "target_channel" : `target_channel:${index}`);
 }
