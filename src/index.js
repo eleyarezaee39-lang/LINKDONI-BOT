@@ -93,7 +93,17 @@ async function tg(env, method, payload) {
   try { data = await response.json(); }
   catch { throw new Error("Telegram returned an unreadable response (HTTP " + response.status + ")"); }
   if (!response.ok || !data.ok) {
-    const error = new Error(data.description || "Telegram API error (HTTP " + response.status + ")");
+    const description = String(data.description || "");
+    // Telegram returns 400 when an edit leaves a message and its markup unchanged.
+    // This is an idempotent no-op, not a webhook failure; treat it as success.
+    if (
+      Number(data.error_code || response.status) === 400 &&
+      /^Bad Request: message is not modified$/i.test(description) &&
+      ["editMessageText", "editMessageCaption", "editMessageReplyMarkup"].includes(method)
+    ) {
+      return data.result ?? true;
+    }
+    const error = new Error(description || "Telegram API error (HTTP " + response.status + ")");
     error.errorCode = Number(data.error_code || response.status);
     error.retryAfter = Number(data.parameters?.retry_after || 0);
     if (error.errorCode === 429) {
