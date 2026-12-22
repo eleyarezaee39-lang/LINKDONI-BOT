@@ -2168,8 +2168,20 @@ async function handleMessage(env, message) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    try { await env.LINKDONI_KV.put("ultra_cron_heartbeat", String(Date.now()), { expirationTtl: 60 * 60 * 24 * 7 }); } catch (error) { console.error("ULTRA heartbeat failed", error); }
-    const listedKeys = await listAllKeys(env, "schedule:");
+    try {
+      await env.LINKDONI_KV.put("ultra_cron_heartbeat", String(Date.now()), { expirationTtl: 60 * 60 * 24 * 7 });
+    } catch (error) {
+      console.error("ULTRA heartbeat failed", error);
+      await reportGuardianIncident(env, "cron_heartbeat", error);
+    }
+    let listedKeys;
+    try {
+      listedKeys = await listAllKeys(env, "schedule:");
+    } catch (error) {
+      console.error("ULTRA GUARDIAN could not scan scheduled jobs", error);
+      await reportGuardianIncident(env, "cron_kv_scan", error);
+      return;
+    }
     for (const item of listedKeys) {
       const key = item.name;
       const raw = await env.LINKDONI_KV.get(key);
