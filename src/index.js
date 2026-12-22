@@ -1199,9 +1199,6 @@ async function askAdminAI(env, prompt, mode = "chat", history = [], memory = [])
 }
 
 async function generateSEOHashtags(env, content) {
-  if (!env.AI || typeof env.AI.run !== "function") {
-    throw new Error("Workers AI binding AI is not configured");
-  }
   const prompt = [
     "برای متن زیر دقیقاً ۵ هشتگ فارسی یا انگلیسیِ مرتبط و کاربردی برای پیدا شدن محتوا در جست‌وجوی تلگرام تولید کن.",
     "موضوع اصلی و عبارت‌های مهم متن را تشخیص بده؛ هشتگ عمومی، تکراری یا نامرتبط نساز.",
@@ -1209,7 +1206,7 @@ async function generateSEOHashtags(env, content) {
     "متن پست:",
     String(content).slice(0, 7000)
   ].join("\n");
-  const { response, model } = await runAIWithFallback(env, {
+  const { response } = await runAIWithFallback(env, {
     messages: [
       { role: "system", content: "تو متخصص سئوی محتوای فارسی و انتخاب هشتگ برای جست‌وجوی تلگرام هستی. فقط هشتگ‌های دقیق و مرتبط تولید کن." },
       { role: "user", content: prompt }
@@ -1218,7 +1215,6 @@ async function generateSEOHashtags(env, content) {
     temperature: 0.35,
     top_p: 0.85
   });
-  const response = String((await runAIWithFallback(env, {
   // Accept Persian and Arabic-script hashtag variants, normalize ی/ي and ک/ك,
   // and strip trailing punctuation without dropping valid Persian letters.
   const rawTags = response.match(/#[\p{L}\p{M}\p{N}_‌]+/gu) || [];
