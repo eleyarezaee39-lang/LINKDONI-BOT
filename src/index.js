@@ -314,6 +314,21 @@ async function runUltraHealthCheck(env) {
     add("telegram", "اتصال Telegram Bot API", "error", error?.message || error, Date.now() - telegramStarted);
   }
 
+  const webhookStarted = Date.now();
+  try {
+    const info = await tg(env, "getWebhookInfo", {});
+    const pending = Number(info?.pending_update_count || 0);
+    const webhookError = String(info?.last_error_message || "");
+    const webhookUrl = Boolean(info?.url);
+    add("webhook", "وب‌هوک تلگرام", webhookError ? "warning" : webhookUrl ? "ok" : "warning",
+      (webhookUrl ? "وب‌هوک ثبت شده" : "وب‌هوک ثبت نشده") +
+      " | آپدیت‌های در انتظار: " + pending +
+      (webhookError ? " | آخرین خطا: " + webhookError.slice(0, 100) : ""),
+      Date.now() - webhookStarted);
+  } catch (error) {
+    add("webhook", "وب‌هوک تلگرام", "error", error?.message || error, Date.now() - webhookStarted);
+  }
+
   const aiStarted = Date.now();
   try {
     if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding AI is missing");
