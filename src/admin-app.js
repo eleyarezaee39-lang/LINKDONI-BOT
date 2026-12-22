@@ -117,25 +117,182 @@ function item(text,button){const div=document.createElement('div');div.className
 function btn(label,fn,danger=false){const b=document.createElement('button');b.className='btn'+(danger?' danger':'');b.textContent=label;b.onclick=fn;return b}
 function renderHealth(h){if(!h){el('healthSummary').textContent='هنوز گزارشی ثبت نشده؛ بررسی کامل را اجرا کن.';el('healthList').replaceChildren();el('healthMeta').textContent='';return}const labels={ok:'سالم',warning:'نیازمند توجه',error:'خطا'};el('healthSummary').textContent=(h.overall==='ok'?'✅ همه بررسی‌ها موفق بود':h.overall==='warning'?'⚠️ برخی بخش‌ها نیازمند توجه‌اند':'❌ خطا در یک یا چند بخش')+' | '+(h.checks||[]).filter(x=>x.status==='error').length+' خطا، '+(h.checks||[]).filter(x=>x.status==='warning').length+' هشدار';el('healthList').replaceChildren();for(const c of h.checks||[]){const div=document.createElement('div');div.className='item health-check';const left=document.createElement('div');const title=document.createElement('b');title.textContent=c.label;const detail=document.createElement('div');detail.className='muted';detail.textContent=c.detail||'';const meta=document.createElement('div');meta.className='health-meta';meta.textContent='زمان پاسخ: '+Number(c.durationMs||0)+' ms';left.append(title,detail,meta);const status=document.createElement('span');status.className='health-status '+c.status;status.textContent=labels[c.status]||c.status;div.append(left,status);el('healthList').append(div)}el('healthMeta').textContent='زمان بررسی: '+new Date(h.checkedAt).toLocaleString('fa-IR')+' | مدت کل: '+Number(h.durationMs||0)+' ms'}
 async function runHealth(){const b=el('runHealth');b.disabled=true;b.textContent='در حال بررسی سرویس‌ها…';try{const d=await api('ultra_health');renderHealth(d.health);notice('گزارش سلامت ULTRA به‌روز شد')}catch(e){notice(e.message)}finally{b.disabled=false;b.textContent='🩺 اجرای دوباره بررسی سلامت'}}
-let scheduleData=[],calendarMonth=null,selectedScheduleDay=null;
-function tehranDateKey(ms){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(ms));const g=t=>p.find(x=>x.type===t)?.value||'00';return g('year')+'-'+g('month')+'-'+g('day')}
-function tehranMonthLabel(key){const [y,m]=key.split('-').map(Number);return new Intl.DateTimeFormat('fa-IR-u-ca-persian',{month:'long',year:'numeric',timeZone:'Asia/Tehran'}).format(new Date(Date.UTC(y,m-1,15,12)))}
-function shiftCalendarMonth(delta){const [y,m]=calendarMonth.split('-').map(Number);const d=new Date(Date.UTC(y,m-1+delta,1,12));calendarMonth=d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0');selectedScheduleDay=null;renderScheduleCalendar(scheduleData)}
-function renderScheduleCalendar(rows){
- scheduleData=rows.slice().sort((a,b)=>(a.dueAt||0)-(b.dueAt||0));if(!calendarMonth)calendarMonth=tehranDateKey(Date.now()).slice(0,7);
- const [year,month]=calendarMonth.split('-').map(Number),first=new Date(Date.UTC(year,month-1,1,12)),count=new Date(Date.UTC(year,month,0,12)).getUTCDate(),offset=(first.getUTCDay()+1)%7,byDay={};
- for(const j of scheduleData){if(j.dueAt){const k=tehranDateKey(j.dueAt);(byDay[k]||(byDay[k]=[])).push(j)}}
- el('calendarMonth').textContent=tehranMonthLabel(calendarMonth);const grid=el('calendarGrid');grid.replaceChildren();
- ['ش','ی','د','س','چ','پ','ج'].forEach(x=>{const h=document.createElement('div');h.className='calendar-weekday';h.textContent=x;grid.append(h)});
- for(let i=0;i<offset;i++){const blank=document.createElement('div');blank.className='calendar-cell empty';grid.append(blank)}
- for(let day=1;day<=count;day++){const k=year+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0'),cell=document.createElement('button');cell.type='button';cell.className='calendar-cell'+(k===tehranDateKey(Date.now())?' today':'')+(k===selectedScheduleDay?' selected':'');const num=document.createElement('b');num.textContent=new Intl.NumberFormat('fa-IR').format(day);cell.append(num);const jobs=byDay[k]||[];if(jobs.length){const dots=document.createElement('span');dots.className='calendar-dots';jobs.slice(0,4).forEach(j=>{const dot=document.createElement('i');if(j.status==='done')dot.className='done';else if(['failed','partial'].includes(j.status))dot.className='failed';dots.append(dot)});cell.append(dots)}cell.onclick=()=>{selectedScheduleDay=k;renderScheduleCalendar(scheduleData)};grid.append(cell)}
- const chosen=selectedScheduleDay;el('calendarDayTitle').textContent=chosen?'انتشارهای '+new Intl.DateTimeFormat('fa-IR-u-ca-persian',{dateStyle:'full',timeZone:'Asia/Tehran'}).format(new Date(chosen+'T12:00:00Z')):'انتشارهای این ماه';
- const list=el('scheduleList');list.replaceChildren();const visible=scheduleData.filter(j=>j.dueAt&&tehranDateKey(j.dueAt).slice(0,7)===calendarMonth&&(!chosen||tehranDateKey(j.dueAt)===chosen));
- if(!visible.length){list.textContent=chosen?'برای این روز زمان‌بندی‌ای ثبت نشده است.':'در این ماه زمان‌بندی‌ای ثبت نشده است.';return}
- for(const j of visible){const card=document.createElement('div');card.className='schedule-card';const head=document.createElement('div');head.className='schedule-card-head';const title=document.createElement('b');title.textContent=(j.hour||'--')+':'+(j.minute||'--')+' | '+(j.destinations||'');const state=document.createElement('span');state.className='schedule-state';state.textContent=({pending:'در انتظار',done:'انجام‌شده',partial:'ناقص',failed:'ناموفق',cancelled:'لغوشده',processing:'در حال اجرا'})[j.status]||j.status;head.append(title,state);const meta=document.createElement('div');meta.className='meta';meta.textContent=j.label+' · '+j.id;card.append(head,meta);
- if(j.status==='pending'){const actions=document.createElement('div');actions.className='schedule-actions';actions.append(btn('ویرایش زمان',()=>openScheduleEditor(j)),btn('لغو انتشار',async()=>{if(!confirm('این زمان‌بندی لغو شود؟'))return;try{await api('cancel_schedule',{id:j.id});notice('زمان‌بندی لغو شد');await load()}catch(e){notice(e.message)}},true));card.append(actions)}list.append(card)}
+let scheduleData = [];
+let calendarMonth = null;
+let selectedScheduleDay = null;
+
+function tehranDateKey(ms) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date(ms));
+  const get = (type) => parts.find((part) => part.type === type)?.value || "00";
+  return get("year") + "-" + get("month") + "-" + get("day");
 }
-function openScheduleEditor(job){const box=el('scheduleEditor');box.hidden=false;box.replaceChildren();const heading=document.createElement('b');heading.textContent='ویرایش زمان انتشار';const dl=document.createElement('label');dl.textContent='تاریخ (انتخاب‌گر گوشی؛ میلادی)';const date=document.createElement('input');date.type='date';date.value=job.day||tehranDateKey(job.dueAt||Date.now());const tl=document.createElement('label');tl.textContent='ساعت تهران';const time=document.createElement('input');time.type='time';time.value=(job.hour||'00')+':'+(job.minute||'00)';const row=document.createElement('div');row.className='row';row.append(btn('ذخیره زمان جدید',async()=>{if(!date.value||!time.value){notice('تاریخ و ساعت را کامل کن');return}const [hour,minute]=time.value.split(':');try{await api('update_schedule',{id:job.id,day:date.value,hour,minute});box.hidden=true;notice('زمان انتشار به‌روزرسانی شد');await load()}catch(e){notice(e.message)} }),btn('بستن',()=>{box.hidden=true},true));box.append(heading,dl,date,tl,time,row)}
+function tehranMonthLabel(key) {
+  const [year, month] = key.split("-").map(Number);
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+    month: "long", year: "numeric", timeZone: "Asia/Tehran"
+  }).format(new Date(Date.UTC(year, month - 1, 15, 12)));
+}
+function shiftCalendarMonth(delta) {
+  const [year, month] = calendarMonth.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1 + delta, 1, 12));
+  calendarMonth = date.getUTCFullYear() + "-" + String(date.getUTCMonth() + 1).padStart(2, "0");
+  selectedScheduleDay = null;
+  renderScheduleCalendar(scheduleData);
+}
+function scheduleStateLabel(status) {
+  if (status === "pending") return "در انتظار";
+  if (status === "done") return "انجام‌شده";
+  if (status === "partial") return "ناقص";
+  if (status === "failed") return "ناموفق";
+  if (status === "cancelled") return "لغوشده";
+  if (status === "processing") return "در حال اجرا";
+  return status || "نامشخص";
+}
+async function cancelCalendarSchedule(job) {
+  if (!confirm("این زمان‌بندی لغو شود؟")) return;
+  try {
+    await api("cancel_schedule", { id: job.id });
+    notice("زمان‌بندی لغو شد");
+    await load();
+  } catch (error) { notice(error.message); }
+}
+function renderScheduleCalendar(rows) {
+  scheduleData = rows.slice().sort((a, b) => (a.dueAt || 0) - (b.dueAt || 0));
+  if (!calendarMonth) calendarMonth = tehranDateKey(Date.now()).slice(0, 7);
+  const [year, month] = calendarMonth.split("-").map(Number);
+  const first = new Date(Date.UTC(year, month - 1, 1, 12));
+  const daysInMonth = new Date(Date.UTC(year, month, 0, 12)).getUTCDate();
+  const offset = (first.getUTCDay() + 1) % 7;
+  const byDay = {};
+  for (const job of scheduleData) {
+    if (!job.dueAt) continue;
+    const key = tehranDateKey(job.dueAt);
+    if (!byDay[key]) byDay[key] = [];
+    byDay[key].push(job);
+  }
+  el("calendarMonth").textContent = tehranMonthLabel(calendarMonth);
+  const grid = el("calendarGrid");
+  grid.replaceChildren();
+  for (const label of ["ش", "ی", "د", "س", "چ", "پ", "ج"]) {
+    const heading = document.createElement("div");
+    heading.className = "calendar-weekday";
+    heading.textContent = label;
+    grid.append(heading);
+  }
+  for (let i = 0; i < offset; i++) {
+    const blank = document.createElement("div");
+    blank.className = "calendar-cell empty";
+    grid.append(blank);
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const key = year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+    const cell = document.createElement("button");
+    cell.type = "button";
+    cell.className = "calendar-cell";
+    if (key === tehranDateKey(Date.now())) cell.classList.add("today");
+    if (key === selectedScheduleDay) cell.classList.add("selected");
+    const number = document.createElement("b");
+    number.textContent = new Intl.NumberFormat("fa-IR").format(day);
+    cell.append(number);
+    const jobs = byDay[key] || [];
+    if (jobs.length) {
+      const dots = document.createElement("span");
+      dots.className = "calendar-dots";
+      for (const job of jobs.slice(0, 4)) {
+        const dot = document.createElement("i");
+        if (job.status === "done") dot.className = "done";
+        else if (job.status === "failed" || job.status === "partial") dot.className = "failed";
+        dots.append(dot);
+      }
+      cell.append(dots);
+    }
+    cell.onclick = () => {
+      selectedScheduleDay = key;
+      renderScheduleCalendar(scheduleData);
+    };
+    grid.append(cell);
+  }
+  const title = selectedScheduleDay
+    ? "انتشارهای " + new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+        dateStyle: "full", timeZone: "Asia/Tehran"
+      }).format(new Date(selectedScheduleDay + "T12:00:00Z"))
+    : "انتشارهای این ماه";
+  el("calendarDayTitle").textContent = title;
+  const list = el("scheduleList");
+  list.replaceChildren();
+  const visible = scheduleData.filter((job) => {
+    if (!job.dueAt || tehranDateKey(job.dueAt).slice(0, 7) !== calendarMonth) return false;
+    return !selectedScheduleDay || tehranDateKey(job.dueAt) === selectedScheduleDay;
+  });
+  if (!visible.length) {
+    list.textContent = selectedScheduleDay
+      ? "برای این روز زمان‌بندی‌ای ثبت نشده است."
+      : "در این ماه زمان‌بندی‌ای ثبت نشده است.";
+    return;
+  }
+  for (const job of visible) {
+    const card = document.createElement("div");
+    card.className = "schedule-card";
+    const head = document.createElement("div");
+    head.className = "schedule-card-head";
+    const titleNode = document.createElement("b");
+    titleNode.textContent = (job.hour || "--") + ":" + (job.minute || "--") + " | " + (job.destinations || "");
+    const state = document.createElement("span");
+    state.className = "schedule-state";
+    state.textContent = scheduleStateLabel(job.status);
+    head.append(titleNode, state);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = (job.label || "زمان‌بندی") + " · " + job.id;
+    card.append(head, meta);
+    if (job.status === "pending") {
+      const actions = document.createElement("div");
+      actions.className = "schedule-actions";
+      const editButton = btn("ویرایش زمان", () => openScheduleEditor(job));
+      const cancelButton = btn("لغو انتشار", () => cancelCalendarSchedule(job), true);
+      actions.append(editButton, cancelButton);
+      card.append(actions);
+    }
+    list.append(card);
+  }
+}
+function openScheduleEditor(job) {
+  const box = el("scheduleEditor");
+  box.hidden = false;
+  box.replaceChildren();
+  const heading = document.createElement("b");
+  heading.textContent = "ویرایش زمان انتشار";
+  const dateLabel = document.createElement("label");
+  dateLabel.textContent = "تاریخ (انتخاب‌گر گوشی؛ میلادی)";
+  const date = document.createElement("input");
+  date.type = "date";
+  date.value = job.day || tehranDateKey(job.dueAt || Date.now());
+  const timeLabel = document.createElement("label");
+  timeLabel.textContent = "ساعت تهران";
+  const time = document.createElement("input");
+  time.type = "time";
+  time.value = (job.hour || "00") + ":" + (job.minute || "00");
+  const actions = document.createElement("div");
+  actions.className = "row";
+  const save = btn("ذخیره زمان جدید", async () => {
+    if (!date.value || !time.value) {
+      notice("تاریخ و ساعت را کامل کن");
+      return;
+    }
+    const [hour, minute] = time.value.split(":");
+    try {
+      await api("update_schedule", { id: job.id, day: date.value, hour, minute });
+      box.hidden = true;
+      notice("زمان انتشار به‌روزرسانی شد");
+      await load();
+    } catch (error) { notice(error.message); }
+  });
+  const close = btn("بستن", () => { box.hidden = true; }, true);
+  actions.append(save, close);
+  box.append(heading, dateLabel, date, timeLabel, time, actions);
+}
 async function load(){if(busy)return;busy=true;try{const d=await api('overview');renderHealth(d.health);el('welcome').innerHTML='';const auth=document.createElement('span');auth.className='auth-ok';auth.textContent='✓ هویت مدیر تأیید شد';const who=document.createElement('span');who.className='muted';who.textContent=(d.user.first_name||'مدیر')+' | شناسه: '+d.user.id;el('welcome').append(auth,who);el('channelsCount').textContent=d.channels.length;el('schedulesCount').textContent=d.schedules.filter(x=>x.status==='pending').length;el('incidentsCount').textContent=d.incidents.length;el('events7dCount').textContent=Number(d.analytics?.eventsLast7Days||0);el('panelPublishes7dCount').textContent=Number(d.analytics?.panelPublishesLast7Days||0);el('state').textContent='متصل';el('channelsList').replaceChildren();for(const c of d.channels){const b=btn('انتخاب',()=>{el('channelIndex').value=String(c.index);el('channelValue').value=c.channel});el('channelsList').append(item('لینکدونی '+c.index+' — '+c.channel,b))}if(!d.channels.length)el('channelsList').textContent='هنوز مقصدی تنظیم نشده است.';renderScheduleCalendar(d.schedules||[]);el('usersList').textContent=d.users.length?d.users.join('، '):'کاربر مجازی ثبت نشده است.';el('incidentList').replaceChildren();for(const x of d.incidents.slice(-15).reverse())el('incidentList').append(item(new Date(x.at).toLocaleString('fa-IR')+' — '+(x.category||'خطا')+' — '+(x.error||'')));if(!d.incidents.length)el('incidentList').textContent='گزارش خطایی ثبت نشده است.';el('eventList').replaceChildren();for(const x of (d.events||[]).slice(0,25)){const wrap=document.createElement('div');wrap.className='report-event';const time=document.createElement('time');time.textContent=x.at?new Date(x.at).toLocaleString('fa-IR'):'زمان نامشخص';const body=document.createElement('div');body.textContent=x.text||x.type||'رویداد ULTRA';wrap.append(time,body);el('eventList').append(wrap)}if(!(d.events||[]).length)el('eventList').textContent='هنوز رویدادی ثبت نشده است.';el('heartbeat').textContent='آخرین اجرای Cron: '+(d.heartbeat||'ثبت نشده')}catch(e){el('state').textContent='خطا';el('welcome').innerHTML='';const auth=document.createElement('span');auth.className='auth-bad';auth.textContent='✕ '+(e.message||'تأیید هویت یا ارتباط ناموفق بود');el('welcome').append(auth);for(const id of ['channelsList','scheduleList','usersList','incidentList','eventList']){if(el(id)&&el(id).textContent.includes('در حال دریافت'))el(id).textContent='دریافت اطلاعات ناموفق بود؛ اتصال تلگرام و دسترسی مدیر را بررسی کن.'}notice(e.message)}finally{busy=false}}
 async function run(action,extra){try{await api(action,extra);notice('عملیات با موفقیت انجام شد');await load()}catch(e){notice(e.message)}}
 el('publishText').onclick=()=>{const text=el('postText').value.trim();if(!text){notice('متن پست را وارد کن');return}if(confirm('این متن همین حالا در لینکدونی انتخاب‌شده منتشر شود؟'))run('publish_text',{index:Number(el('publishIndex').value),text})};
