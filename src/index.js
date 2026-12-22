@@ -191,22 +191,23 @@ async function d1FallbackGet(env, key) {
 }
 
 async function storageGet(env, key, options) {
-  let kvError;
+  let d1Error;
+  try {
+    // D1 is checked first so a newer fallback value cannot be shadowed by an older KV value.
+    const fallback = await d1FallbackGet(env, key);
+    if (fallback !== null) return fallback;
+  } catch (error) {
+    d1Error = error;
+  }
   try {
     const value = await env.LINKDONI_KV.get(key, options);
     if (value !== null && value !== undefined) return value;
-  } catch (error) {
-    kvError = error;
+  } catch (kvError) {
+    if (d1Error) throw new Error("D1 fallback read failed and KV read failed: " +
+      String(d1Error.message || d1Error) + " | " + String(kvError.message || kvError));
+    throw kvError;
   }
-  try {
-    const fallback = await d1FallbackGet(env, key);
-    if (fallback !== null) return fallback;
-  } catch (d1Error) {
-    if (kvError) throw new Error("KV read failed and D1 fallback failed: " +
-      String(kvError.message || kvError) + " | " + String(d1Error.message || d1Error));
-    throw d1Error;
-  }
-  if (kvError) throw kvError;
+  if (d1Error) throw d1Error;
   return null;
 }
 
