@@ -271,13 +271,15 @@ async function storageList(env, options = {}) {
   const prefix = String(options.prefix || "");
   const merged = new Map();
   let kvError;
+  let kvPage;
   try {
-    const page = await env.LINKDONI_KV.list(options);
-    for (const item of page.keys || []) merged.set(item.name, item);
+    kvPage = await env.LINKDONI_KV.list(options);
+    for (const item of kvPage.keys || []) merged.set(item.name, item);
   } catch (error) {
     kvError = error;
   }
-  if (env.DB) {
+  // D1 fallback keys are added on the first page; later KV pages keep their own cursor.
+  if (env.DB && !options.cursor) {
     try {
       await ensureD1Fallback(env);
       const rows = await env.DB.prepare(
@@ -291,12 +293,23 @@ async function storageList(env, options = {}) {
         String(kvError.message || kvError) + " | " + String(d1Error.message || d1Error));
       console.error("D1 fallback list unavailable; continuing with KV keys", d1Error);
     }
-  } else if (kvError) {
-    throw kvError;
   }
-  if (kvError && !env.DB) throw kvError;
+  if (kvError) {
+    if (!env.DB) throw kvError;
+    await ensureD1Fallback(env);
+    const rows = await env.DB.prepare(
+      "SELECT key FROM linkdoni_kv_fallback " +
+      "WHERE substr(key, 1, ?) = ? AND (expires_at IS NULL OR expires_at > ?) " +
+      "ORDER BY key LIMIT 1000"
+    ).bind(prefix.length, prefix, Date.now()).all();
+    for (const row of rows.results || []) merged.set(row.key, { name: row.key });
+  }
   const keys = [...merged.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { keys, list_complete: true, cursor: undefined };
+  return {
+    keys,
+    list_complete: kvPage ? Boolean(kvPage.list_complete) : true,
+    cursor: kvPage?.cursor
+  };
 }
 
 function storage(env) {
