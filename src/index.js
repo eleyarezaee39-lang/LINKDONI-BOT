@@ -16,69 +16,6 @@ function isAdmin(id, env) {
   return adminIds(env).includes(String(id));
 }
 
-function describeInlineMenu(text, keyboard) {
-  if (!keyboard || !Array.isArray(keyboard.inline_keyboard)) return text;
-  const descriptions = new Map([
-    [/^panel_group:publish$/, "انتشار پست: ورود به حالت ارسال پست، انتخاب مقصد، زمان‌بندی و مدیریت انتشارهای آینده."],
-    [/^publish_mode$/, "انتشار پست جدید: ورود به حالت آماده‌سازی و ارسال پست توسط مدیر."],
-    [/^publish_mode_cancel$/, "خروج از حالت انتشار پست بدون ارسال محتوا."],
-    [/^panel_group:manage$/, "تنظیمات و کاربران: مدیریت ظاهر دکمه‌ها، دسترسی کاربران و راهنمای ربات."],
-    [/^panel_group:monitor$/, "وضعیت و ULTRA: مشاهده سلامت ربات، گزارش رویدادها و پیگیری انتشارهای ناموفق."],
-    [/^panel_group:ai$/, "هوش مصنوعی: ورود به دستیار مشاور مدیران برای نوشتن، سئو، تولید محتوا و تحلیل."],
-    [/^channels$/, "لینکدونی‌ها: مشاهده مقصدهای ثبت‌شده و راهنمای تنظیم یا تغییر آن‌ها."],
-    [/^schedules$/, "زمان‌بندی انتشار: مشاهده انتشارهای آینده و لغو موارد در انتظار."],
-    [/^batch_start$/, "زمان‌بندی چند پست: دریافت چند پست و تعیین زمان جداگانه برای هرکدام."],
-    [/^linkstyle$/, "رنگ دکمه‌ها: تعیین رنگ دکمه‌های لینک در پست‌های بعدی."],
-    [/^users$/, "کاربران مجاز: مشاهده حساب‌هایی که اجازه ارسال پیشنهاد دارند."],
-    [/^help$/, "راهنمای کامل: توضیح قابلیت‌ها، دستورها و نکات امنیتی ربات."],
-    [/^status$/, "وضعیت ربات: مشاهده مقصدهای تنظیم‌شده و تعداد مدیران و کاربران مجاز."],
-    [/^ultra_dashboard$/, "مرکز ULTRA: پایش انتشارها، رویدادهای اخیر و تلاش مجدد برای مقصدهای ناموفق."],
-    [/^admin_ai$/, "دستیار هوشمند: فعال‌سازی ابزارهای مشاوره‌ای هوش مصنوعی؛ فقط برای مدیران در پیوی."],
-    [/^admin_ai_group:writing$/, "نوشتن و ویرایش: اصلاح نگارش، بازنویسی، تغییر لحن، ترجمه و خلاصه‌سازی."],
-    [/^admin_ai_group:growth$/, "رشد و سئو: قلاب، شناخت مخاطب، دعوت به اقدام، هشتگ و بهینه‌سازی جست‌وجو."],
-    [/^admin_ai_group:creation$/, "تولید محتوا: ساخت کپشن، عنوان، ایده، تبلیغ، تقویم، برند و کمپین."],
-    [/^admin_ai_group:review$/, "تحلیل و کنترل کیفیت: بررسی قوت و ضعف محتوا و پیشنهاد اصلاح."],
-    [/^admin_ai_help$/, "راهنمای دستیار: روش استفاده، نمونه درخواست و محدودیت‌های هوش مصنوعی."],
-    [/^admin_ai_memory_clear$/, "پاک‌کردن حافظه: حذف زمینه بلندمدت ذخیره‌شده از گفتگوهای دستیار."],
-    [/^admin_ai_stop$/, "خاموش‌کردن دستیار: توقف حالت پاسخ‌گویی هوش مصنوعی."],
-    [/^admin_ai_home$/, "بازگشت به دسته‌بندی‌ها: انتخاب دوباره گروه یا ابزار هوش مصنوعی."],
-    [/^admin_ai_admin_panel$/, "بازگشت به پنل اصلی: خروج از دستیار و نمایش ابزارهای مدیریت ربات."],
-    [/^admin_ai_mode:/, "انتخاب ابزار: فعال‌کردن این وظیفه هوش مصنوعی؛ سپس متن یا درخواستت را در پیوی بفرست."],
-    [/^schedule_dest:/, "انتخاب مقصد: تعیین لینکدونی‌ای که پست در آن منتشر خواهد شد."],
-    [/^schedule_confirm$/, "تأیید زمان‌بندی: ثبت نهایی تاریخ، ساعت و مقصد انتخاب‌شده."],
-    [/^schedule_cancel$/, "انصراف: لغو فرایند فعلی زمان‌بندی بدون ثبت آن."],
-    [/^schedule_back_/, "بازگشت: برگشت به مرحله قبلی برای اصلاح تاریخ، ساعت یا مقصد."],
-    [/^schedule_(year|years|month|months|month_pick|week|day):/, "انتخاب تاریخ: جابه‌جایی در تقویم شمسی و تعیین روز انتشار."],
-    [/^schedule_hour:/, "انتخاب ساعت: تعیین ساعت انتشار به وقت ایران."],
-    [/^schedule_minute:/, "انتخاب دقیقه: تعیین دقیقه دقیق انتشار به وقت ایران."],
-    [/^batch_item:/, "تنظیم زمان این پست: انتخاب مقصد و زمان جداگانه برای همین مورد."],
-    [/^batch_finish$/, "پایان انتخاب پست‌ها: بستن فهرست و رفتن به تعیین زمان هر پست."],
-    [/^batch_cancel$/, "لغو فهرست: حذف فرایند زمان‌بندی چندپستی فعلی."],
-    [/^ultra_health$/, "سلامت سیستم: بررسی اتصال KV و AI و آخرین اجرای Cron؛ بدون تست ارسال واقعی."],
-    [/^ultra_activity$/, "دفتر رویدادها: نمایش فعالیت‌ها و خطاهای ثبت‌شده اخیر."],
-    [/^ultra_retry:/, "تلاش مجدد: قرار دادن مقصدهای ناموفق در صف اجرای مجدد."],
-    [/^setstyle:/, "انتخاب رنگ: ذخیره رنگ موردنظر برای دکمه لینک پست‌های جدید."],
-    [/^publish:/, "انتشار فوری: ارسال پست به مقصد انتخابی پس از تأیید مدیر."],
-    [/^schedule:/, "زمان‌بندی انتشار: انتخاب مقصد، تاریخ و ساعت برای انتشار در آینده."],
-    [/^reject:/, "لغو پیشنهاد: رد کردن این پیشنهاد و جلوگیری از انتشار آن."],
-    [/^home_start$/, "صفحه اصلی: باز کردن منوی شروع و دسترسی به پنل متناسب با سطح دسترسی."],
-    [/^home_help$/, "راهنما: نمایش دستورها و توضیح استفاده از ربات."]
-  ]);
-  const found = [];
-  for (const row of keyboard.inline_keyboard) for (const button of row || []) {
-    const data = String(button?.callback_data || "");
-    if (!data || data === "schedule_noop" || /^schedule_(day|hour|minute|year):/.test(data)) continue;
-    for (const [pattern, description] of descriptions) {
-      if (pattern.test(data)) { if (!found.includes(description)) found.push(description); break; }
-    }
-  }
-  if (!found.length) return text;
-  const intro = "📌 راهنمای گزینه‌ها\n" + found.map((item) => "• " + item).join("\n") + "\n\n";
-  const current = String(text || "");
-  if (current.includes("📌 راهنمای گزینه‌ها")) return current;
-  return (intro + current).slice(0, 4096);
-}
-
 async function tg(env, method, payload) {
   if (!env.BOT_TOKEN) throw new Error("BOT_TOKEN is not configured");
   if (payload?.reply_markup?.inline_keyboard) {
@@ -931,6 +868,25 @@ function addAutomaticHashtags(value, maxLength) {
   return (body + "\n\n" + suffix).slice(0, maxLength);
 }
 
+function stripInlineMenuGuide(value, entities = []) {
+  const original = String(value || "");
+  const heading = /^\\uFEFF?[ \\t]*📌[ \\t]*راهنمای گزینه‌ها[ \\t]*\\r?\\n/u.exec(original);
+  if (!heading) return { text: original, entities: entities || [] };
+  const separator = original.indexOf("\\n\\n", heading[0].length);
+  if (separator < 0) return { text: original, entities: entities || [] };
+  const removed = separator + 2;
+  const text = original.slice(removed);
+  const adjusted = (entities || []).flatMap((entity) => {
+    const start = Number(entity.offset || 0);
+    const end = start + Number(entity.length || 0);
+    if (end <= removed) return [];
+    const nextStart = Math.max(0, start - removed);
+    const nextEnd = end - removed;
+    return nextEnd > nextStart ? [{ ...entity, offset: nextStart, length: nextEnd - nextStart }] : [];
+  });
+  return { text, entities: adjusted };
+}
+
 async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeyboard) {
   const copied = await tg(env, "copyMessage", {
     ...payload,
@@ -938,10 +894,11 @@ async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeybo
   });
 
   if (sourceMessage?.text) {
-    const original = linkKeyboard ? removeVisibleUrls(sourceMessage.text) : sourceMessage.text;
+    const cleaned = stripInlineMenuGuide(sourceMessage.text, sourceMessage.entities || []);
+    const original = linkKeyboard ? removeVisibleUrls(cleaned.text) : cleaned.text;
     const entities = linkKeyboard
-      ? remapEntitiesAfterUrlRemoval(sourceMessage.text, sourceMessage.entities || [])
-      : (sourceMessage.entities || []);
+      ? remapEntitiesAfterUrlRemoval(cleaned.text, cleaned.entities)
+      : cleaned.entities;
     await tg(env, "editMessageText", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
@@ -951,10 +908,11 @@ async function copyMessageWithLinkButtons(env, payload, sourceMessage, linkKeybo
       ...(linkKeyboard ? { reply_markup: linkKeyboard } : {}),
     });
   } else if (sourceMessage?.caption) {
-    const original = linkKeyboard ? removeVisibleUrls(sourceMessage.caption) : sourceMessage.caption;
+    const cleaned = stripInlineMenuGuide(sourceMessage.caption, sourceMessage.caption_entities || []);
+    const original = linkKeyboard ? removeVisibleUrls(cleaned.text) : cleaned.text;
     const entities = linkKeyboard
-      ? remapEntitiesAfterUrlRemoval(sourceMessage.caption, sourceMessage.caption_entities || [])
-      : (sourceMessage.caption_entities || []);
+      ? remapEntitiesAfterUrlRemoval(cleaned.text, cleaned.entities)
+      : cleaned.entities;
     await tg(env, "editMessageCaption", {
       chat_id: payload.chat_id,
       message_id: copied.message_id,
