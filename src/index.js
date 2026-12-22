@@ -2360,17 +2360,80 @@ export default {
     const url = new URL(request.url);
     const appEnv = { ...env, WEBAPP_URL: env.WEBAPP_URL || (url.origin + "/admin") };
     if (request.method === "GET" && url.pathname === "/admin") return new Response(ADMIN_APP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
-    if (request.method === "POST" && url.pathname === "/api/admin/overview") {
+    if (request.method === "POST" && ["/api/admin/overview", "/api/admin/action"].includes(url.pathname)) {
       try {
         const body = await request.json();
         const user = await verifyTelegramInitData(String(body?.initData || ""), env.BOT_TOKEN, adminIds(env));
         if (!user) return json({ ok: false, error: "هویت مدیر تأیید نشد." }, 401);
+        const action = url.pathname.endsWith("/overview") ? "overview" : String(body.action || "");
+        if (action === "set_channel") {
+          const index = Number(body.index);
+          const channel = String(body.channel || "").trim();
+          if (!Number.isInteger(index) || index < 1 || index > 5 || !/^(@[A-Za-z0-9_]{5,}|-100\\d+)$/.test(channel)) {
+            return json({ ok: false, error: "شماره لینکدونی یا شناسه مقصد معتبر نیست." }, 400);
+          }
+          await setChannel(env, index, channel);
+          await recordUltraEvent(env, { type: "admin_channel_set", text: "مدیر مقصد لینکدونی " + index + " را تغییر داد." });
+        } else if (action === "clear_channel") {
+          const index = Number(body.index);
+          if (!Number.isInteger(index) || index < 1 || index > 5) return json({ ok: false, error: "شماره لینکدونی معتبر نیست." }, 400);
+          await env.LINKDONI_KV.delete(index === 1 ? "target_channel" : "target_channel:" + index);
+          await recordUltraEvent(env, { type: "admin_channel_clear", text: "مدیر مقصد لینکدونی " + index + " را حذف کرد." });
+        } else if (action === "allow_user" || action === "deny_user") {
+          const userId = String(body.userId || "").trim();
+          if (!/^\\d{5,20}$/.test(userId) || adminIds(env).includes(userId)) return json({ ok: false, error: "شناسه کاربر معتبر نیست یا متعلق به مدیر است." }, 400);
+          await setAllowed(env, userId, action === "allow_user");
+          await recordUltraEvent(env, { type: action, text: "دسترسی کاربر " + userId + (action === "allow_user" ? " فعال شد." : " لغو شد.") });
+        } else if (action === "cancel_schedule") {
+          const id = String(body.id || "");
+          if (!/^[a-z0-9-]{8,50}$/i.test(id)) return json({ ok: false, error: "شناسه زمان‌بندی معتبر نیست." }, 400);
+          const key = "schedule:" + id;
+          const raw = await env.LINKDONI_KV.get(key);
+          if (!raw) return json({ ok: false, error: "زمان‌بندی پیدا نشد." }, 404);
+          const job = JSON.parse(raw);
+          if (job.status !== "pending") return json({ ok: false, error: "فقط زمان‌بندی در انتظار قابل لغو است." }, 409);
+          job.status = "cancelled";
+          job.cancelledAt = Date.now();
+          await env.LINKDONI_KV.put(key, JSON.stringify(job));
+          await recordUltraEvent(env, { type: "schedule_cancelled", text: "مدیر یک زمان‌بندی را از پنل سایت لغو کرد." });
+        } else if (action !== "overview") {
+          return json({ ok: false, error: "عملیات ناشناخته است." }, 400);
+        }
         const channels = await getChannels(env);
         const scheduleKeys = await listAllKeys(env, "schedule:");
-        const incidents = JSON.parse((await env.LINKDONI_KV.get("guardian:incidents")) || "[]");
+        const schedules = [];
+        for (const item of scheduleKeys.slice(-100)) {
+          const raw = await env.LINKDONI_KV.get(item.name);
+          if (!raw) continue;
+          try {
+            const job = JSON.parse(raw);
+            schedules.push({
+              id: item.name.slice(9),
+              status: String(job.status || "unknown"),
+              label: String(job.persianLabel || job.day || "زمان‌بندی"),
+              hour: String(job.hour || ""),
+              minute: String(job.minute || ""),
+              destinations: (Array.isArray(job.destinations) ? job.destinations.map(x => "لینکدونی " + x.index).join("، ") : "لینکدونی " + (job.destinationIndex || 1))
+            });
+          } catch {}
+        }
+        schedules.sort((a,b) => a.id.localeCompare(b.id));
+        const incidentsRaw = JSON.parse((await env.LINKDONI_KV.get("guardian:incidents")) || "[]");
+        const incidents = Array.isArray(incidentsRaw) ? incidentsRaw.slice(-30).map(x => ({
+          at: Number(x.at || 0), category: String(x.category || ""), error: String(x.error || "")
+        })) : [];
+        const users = (await listAllKeys(env, "allowed:")).map(x => x.name.slice(8)).slice(0, 200);
         const heartbeat = Number(await env.LINKDONI_KV.get("ultra_cron_heartbeat") || 0);
-        return json({ ok: true, user: { id: user.id, first_name: user.first_name || "" }, channels: channels.length, schedules: scheduleKeys.length, incidents: Array.isArray(incidents) ? incidents.length : 0, heartbeat: heartbeat ? new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) : null });
-      } catch (error) { console.error("Admin mini app overview failed", error); return json({ ok: false, error: "دریافت اطلاعات پنل ناموفق بود." }, 500); }
+        return json({
+          ok: true,
+          user: { id: user.id, first_name: user.first_name || "" },
+          channels, schedules, incidents, users,
+          heartbeat: heartbeat ? new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) : null
+        });
+      } catch (error) {
+        console.error("Admin mini app operation failed", error);
+        return json({ ok: false, error: "اجرای عملیات پنل ناموفق بود؛ گزارش Worker را بررسی کن." }, 500);
+      }
     }
     if (request.method === "GET" && url.pathname === "/") return new Response("LINKDONI BOT is running.");
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
