@@ -1250,7 +1250,7 @@ async function handleCallback(env, query) {
   if (data === "home_start") {
     if (isAdmin(id, env)) {
       await answerCallback(env, query.id, "صفحه اصلی مدیر");
-      await sendText(env, id, "⚙️ پنل مدیریت لینکدونی", { reply_markup: panelKeyboard() });
+      await sendText(env, id, "⚙️ پنل مدیریت لینکدونی", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
     } else if (await isAllowed(env, id)) {
       await answerCallback(env, query.id, "صفحه اصلی");
       await sendText(env, id, "سلام! 🌟 پیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
@@ -1930,7 +1930,7 @@ async function handleMessage(env, message) {
   if (text.startsWith("/start") || text === "🚀 استارت") {
     if (admin) {
       await sendText(env, chatId, "⚙️ سلام مدیر عزیز 👋\\nاز دکمه‌های پایین برای دسترسی سریع به استارت و راهنما استفاده کن.", { reply_markup: mainMenuKeyboard() });
-      await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard() });
+      await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
     } else if (await isAllowed(env, userId)) {
       await sendText(env, chatId, "سلام! 🌟\\nپیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
     } else {
