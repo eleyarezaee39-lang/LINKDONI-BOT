@@ -2097,12 +2097,21 @@ async function handleCallback(env, query) {
       await storage(env).delete(draftKey);
       await safeAnswerCallback(env, query.id, "زمان‌بندی ثبت شد.");
       await editScheduleMessage(env, query,
-        "✅ زمان‌بندی با موفقیت ثبت شد | Schedule saved successfully.\\n" +
-        "📅 تاریخ | Date: " + job.persianLabel +
-        "\\n⏰ ساعت | Time: " + job.hour + ":" + job.minute + " (به وقت ایران | Iran time)" +
-        "\\n📌 مقصد | Destination: " + (selectedDestinations.length === 1
+        "╭━━━━━━━━━━━━━━━━━━╮\\n" +
+        "       🗓️ زمان‌بندی ثبت شد\\n" +
+        "   SCHEDULE CONFIRMED\\n" +
+        "╰━━━━━━━━━━━━━━━━━━╯\\n\\n" +
+        "📅 تاریخ انتشار | DATE\\n" +
+        "   " + job.persianLabel + "\\n\\n" +
+        "⏰ ساعت انتشار | TIME\\n" +
+        "   " + job.hour + ":" + job.minute + "  ·  وقت تهران\\n\\n" +
+        "📌 مقصد انتشار | DESTINATION\\n" +
+        "   " + (selectedDestinations.length === 1
           ? "لینکدونی " + selectedDestinations[0].index + " | Linkdoni " + selectedDestinations[0].index
-          : "همه لینکدونی‌ها | All Linkdonis"),
+          : "همه لینکدونی‌ها | All Linkdonis") + "\\n\\n" +
+        "━━━━━━━━━━━━━━━━━━\\n" +
+        "✅ برنامه در تقویم انتشار ذخیره شد.\\n" +
+        "Your post is now on the publishing calendar.",
         { inline_keyboard: [] });
       return;
     }
