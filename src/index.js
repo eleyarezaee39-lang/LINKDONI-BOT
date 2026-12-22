@@ -242,6 +242,29 @@ function buildAdminAnalytics(events, now = Date.now()) {
   };
 }
 
+async function runAIWithFallback(env, options) {
+  if (!env.AI || typeof env.AI.run !== "function") {
+    throw new Error("Workers AI binding AI is not configured");
+  }
+  const models = [
+    "@cf/openai/gpt-oss-120b",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+  ];
+  let lastError;
+  for (const model of models) {
+    try {
+      const result = await env.AI.run(model, options);
+      const response = String(result?.response || result?.result || "").trim();
+      if (!response) throw new Error("AI model returned an empty response");
+      return { response, model };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw new Error("Primary and fallback Workers AI models failed: " +
+    String(lastError?.message || lastError || "Unknown AI error").slice(0, 240));
+}
+
 async function notifyAdmins(env, text, extra = {}) {
   for (const id of adminIds(env)) {
     try { await sendText(env, id, text, extra); } catch (e) { console.error("Admin notification failed", e); }
@@ -281,7 +304,7 @@ async function reportGuardianIncident(env, category, error, details = {}) {
   let diagnosis = "تحلیل هوشمند در دسترس نبود؛ گزارش فنی برای بررسی مدیر ارسال شده است.";
   if (env.AI && typeof env.AI.run === "function") {
     try {
-      const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+      const { response, model } = await runAIWithFallback(env, {
         messages: [
           {
             role: "system",
@@ -296,7 +319,7 @@ async function reportGuardianIncident(env, category, error, details = {}) {
         max_tokens: 260,
         temperature: 0.2
       });
-      diagnosis = String(result?.response || result?.result || diagnosis).slice(0, 900);
+      diagnosis = "[" + model + "] " + response.slice(0, 900);
     } catch (aiError) {
       console.error("ULTRA GUARDIAN AI diagnosis failed", aiError);
     }
@@ -373,12 +396,12 @@ async function runUltraHealthCheck(env) {
     if (!env.AI || typeof env.AI.run !== "function") {
       throw new Error("اتصال Workers AI با نام AI تنظیم نشده است.");
     }
-    const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+    const { response, model } = await runAIWithFallback(env, {
       messages: [{ role: "user", content: "Reply with exactly: OK" }],
       max_tokens: 8,
       temperature: 0
     });
-    const answer = String(result?.response || result?.result || "").trim();
+    const answer = response;
     if (!answer) throw new Error("مدل هوش مصنوعی پاسخ خالی برگرداند.");
     return "پاسخ آزمایشی مدل: " + answer.slice(0, 80);
   });
@@ -1166,13 +1189,13 @@ async function askAdminAI(env, prompt, mode = "chat", history = [], memory = [])
     ...history.slice(-8),
     { role: "user", content: prompt }
   ];
-  const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+  const { response, model } = await runAIWithFallback(env, {
     messages,
     max_tokens: 1400,
     temperature: 0.65,
     top_p: 0.9
   });
-  return result?.response || result?.result || "پاسخی دریافت نشد.";
+  return response;
 }
 
 async function generateSEOHashtags(env, content) {
@@ -1186,7 +1209,7 @@ async function generateSEOHashtags(env, content) {
     "متن پست:",
     String(content).slice(0, 7000)
   ].join("\n");
-  const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+  const { response, model } = await runAIWithFallback(env, {
     messages: [
       { role: "system", content: "تو متخصص سئوی محتوای فارسی و انتخاب هشتگ برای جست‌وجوی تلگرام هستی. فقط هشتگ‌های دقیق و مرتبط تولید کن." },
       { role: "user", content: prompt }
@@ -1195,7 +1218,7 @@ async function generateSEOHashtags(env, content) {
     temperature: 0.35,
     top_p: 0.85
   });
-  const response = String(result?.response || result?.result || "");
+  const response = String((await runAIWithFallback(env, {
   // Accept Persian and Arabic-script hashtag variants, normalize ی/ي and ک/ك,
   // and strip trailing punctuation without dropping valid Persian letters.
   const rawTags = response.match(/#[\p{L}\p{M}\p{N}_‌]+/gu) || [];
