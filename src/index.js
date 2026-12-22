@@ -132,6 +132,23 @@ async function sendText(env, chatId, text, extra = {}) {
   });
 }
 
+async function setAdminMenuButton(env, chatId) {
+  if (!env.WEBAPP_URL || !String(env.WEBAPP_URL).startsWith("https://")) return;
+  try {
+    await tg(env, "setChatMenuButton", {
+      chat_id: chatId,
+      menu_button: {
+        type: "web_app",
+        text: "LINKDONI X",
+        web_app: { url: env.WEBAPP_URL },
+      },
+    });
+  } catch (error) {
+    // Menu setup must never block the existing bot commands or admin panel.
+    console.error("Could not configure Telegram admin menu button", error);
+  }
+}
+
 async function getChannel(env, index = 1) {
   return env.LINKDONI_KV.get(index === 1 ? "target_channel" : `target_channel:${index}`);
 }
@@ -2064,6 +2081,7 @@ async function handleMessage(env, message) {
 
   if (text.startsWith("/start") || text === "🚀 استارت") {
     if (admin) {
+      if (message.chat?.type === "private") await setAdminMenuButton(env, chatId);
       await sendText(env, chatId, "⚙️ سلام مدیر عزیز 👋\\nاز منوی پایین می‌توانی وارد سایت مدیریت شوی یا از استارت و راهنما استفاده کنی.", { reply_markup: adminBottomKeyboard(env.WEBAPP_URL) });
       await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
     } else if (await isAllowed(env, userId)) {
@@ -2075,6 +2093,7 @@ async function handleMessage(env, message) {
   }
 
   if (text.startsWith("/panel") && admin) {
+    if (message.chat?.type === "private") await setAdminMenuButton(env, chatId);
     await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\n\nاز دکمه‌های زیر برای مدیریت ربات استفاده کن.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
     return;
   }
