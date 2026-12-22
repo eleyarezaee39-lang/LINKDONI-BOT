@@ -195,6 +195,70 @@ async function notifyAdmins(env, text, extra = {}) {
   }
 }
 
+async function reportGuardianIncident(env, category, error, details = {}) {
+  const now = Date.now();
+  const safeError = String(error?.message || error || "Unknown error")
+    .replace(/(?:\d{6,}:[A-Za-z0-9_-]{20,})/g, "[REDACTED_TOKEN]")
+    .slice(0, 700);
+  const cooldownKey = "guardian:cooldown:" + String(category).replace(/[^a-z0-9_-]/gi, "_").slice(0, 48);
+  let shouldNotify = true;
+  try {
+    const previous = Number(await env.LINKDONI_KV.get(cooldownKey) || 0);
+    if (previous && now - previous < 15 * 60 * 1000) shouldNotify = false;
+    if (shouldNotify) {
+      await env.LINKDONI_KV.put(cooldownKey, String(now), { expirationTtl: 60 * 60 * 24 });
+    }
+    const incident = {
+      at: now,
+      category: String(category).slice(0, 60),
+      error: safeError,
+      details: Object.fromEntries(Object.entries(details).slice(0, 8).map(([key, value]) => [
+        String(key).slice(0, 40), String(value).slice(0, 120)
+      ]))
+    };
+    const historyKey = "guardian:incidents";
+    const history = JSON.parse((await env.LINKDONI_KV.get(historyKey)) || "[]");
+    history.push(incident);
+    await env.LINKDONI_KV.put(historyKey, JSON.stringify(history.slice(-100)));
+  } catch (storageError) {
+    console.error("ULTRA GUARDIAN incident storage failed", storageError);
+  }
+
+  if (!shouldNotify) return;
+  let diagnosis = "تحلیل هوشمند در دسترس نبود؛ گزارش فنی برای بررسی مدیر ارسال شده است.";
+  if (env.AI && typeof env.AI.run === "function") {
+    try {
+      const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+        messages: [
+          {
+            role: "system",
+            content: "تو تحلیل‌گر خطای فنی ربات تلگرام روی Cloudflare Workers هستی. فقط بر اساس داده داده‌شده علت احتمالی و یک اقدام امن و محدود پیشنهاد بده. هرگز ادعا نکن خطا را رفع کرده‌ای. هرگز پیشنهاد تغییر خودکار کد، حذف داده، تغییر توکن یا دسترسی امنیتی نده. پاسخ فارسی و حداکثر 3 بولت کوتاه باشد."
+          },
+          {
+            role: "user",
+            content: "دسته خطا: " + category + "\nپیام خطا: " + safeError +
+              "\nجزئیات غیرحساس: " + JSON.stringify(details).slice(0, 700)
+          }
+        ],
+        max_tokens: 260,
+        temperature: 0.2
+      });
+      diagnosis = String(result?.response || result?.result || diagnosis).slice(0, 900);
+    } catch (aiError) {
+      console.error("ULTRA GUARDIAN AI diagnosis failed", aiError);
+    }
+  }
+
+  const time = new Date(now).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" });
+  const message = "🛡️ ULTRA GUARDIAN | هشدار خطای ربات\n\n" +
+    "📍 بخش: " + category + "\n" +
+    "🕒 زمان: " + time + "\n" +
+    "⚠️ خطا: " + safeError + "\n\n" +
+    "🧠 تحلیل هوشمند:\n" + diagnosis + "\n\n" +
+    "ℹ️ این سیستم فقط اقدامات بازیابی امن و از پیش تعریف‌شده را انجام می‌دهد؛ تغییر کد یا تنظیمات حساس خودکار انجام نمی‌شود.";
+  await notifyAdmins(env, message);
+}
+
 async function recordUltraEvent(env, event) {
   try {
     const key = "ultra_events";
@@ -2178,6 +2242,7 @@ export default {
         await notifyAdmins(env, successText + failureText + "\n" + timeLabel);
       } catch (error) {
         console.error("Scheduled publish failed", key, error);
+        await reportGuardianIncident(env, "scheduled_publish", error, { jobId: key.slice(9), attempt: job.attempts });
         job.processingAt = null;
         job.lastError = String(error && error.message || error).slice(0, 300);
         const allDestinations = Array.isArray(job.destinations) ? job.destinations : [{ index: 1, channel: job.destination }];
@@ -2227,6 +2292,8 @@ export default {
       return json({ ok: true });
     } catch (error) {
       console.error("Update failed:", error);
+      try { await reportGuardianIncident(env, "telegram_webhook", error, { method: request.method }); }
+      catch (guardianError) { console.error("ULTRA GUARDIAN reporting failed", guardianError); }
       return json({ ok: false }, 200);
     }
   },
