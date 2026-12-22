@@ -2374,6 +2374,23 @@ export default {
           }
           await setChannel(env, index, channel);
           await recordUltraEvent(env, { type: "admin_channel_set", text: "مدیر مقصد لینکدونی " + index + " را تغییر داد." });
+        } else if (action === "publish_text") {
+          const index = Number(body.index);
+          const postText = String(body.text || "").trim();
+          if (!Number.isInteger(index) || index < 1 || index > 5 || !postText || postText.length > 7000) {
+            return json({ ok: false, error: "متن یا شماره لینکدونی معتبر نیست." }, 400);
+          }
+          const channel = await getChannel(env, index);
+          if (!channel) return json({ ok: false, error: "این لینکدونی تنظیم نشده است." }, 404);
+          const hashtags = await generateSEOHashtags(env, postText);
+          const prepared = appendSEOHashtagsWithEntities(postText, [], hashtags, 4096);
+          await tg(env, "sendMessage", {
+            chat_id: channel,
+            text: prepared.text,
+            entities: prepared.entities,
+            disable_web_page_preview: true
+          });
+          await recordUltraEvent(env, { type: "admin_site_publish", text: "انتشار مستقیم متن از پنل سایت در لینکدونی " + index + " انجام شد." });
         } else if (action === "clear_channel") {
           const index = Number(body.index);
           if (!Number.isInteger(index) || index < 1 || index > 5) return json({ ok: false, error: "شماره لینکدونی معتبر نیست." }, 400);
