@@ -2233,7 +2233,7 @@ async function handleCallback(env, query) {
       retryAfterSeconds = Math.max(retryAfterSeconds, Number(error?.retryAfter || 0));
       console.error("Publish failed for destination", destination.index, error);
     }
-    if (uniqueSelected.length > 1) await wait(1100);
+    if (uniqueSelected.length > 1 && destination !== uniqueSelected[uniqueSelected.length - 1]) await wait(1500);
   }
   const failedDestinations = uniqueSelected.filter((destination) => !publishedDestinations.includes(destination.index));
   let recoveryJobId = null;
@@ -2648,7 +2648,7 @@ export default {
             retryAfterSeconds = Math.max(retryAfterSeconds, Number(publishError?.retryAfter || 0));
             console.error("Scheduled publish failed for destination", destination.index, publishError);
           }
-          if (destinations.length > 1) await wait(1100);
+          if (destinations.length > 1 && destination !== destinations[destinations.length - 1]) await wait(1500);
         }
         if (!results.length) {
           const failed = new Error("Scheduled publish failed for all selected destinations");
