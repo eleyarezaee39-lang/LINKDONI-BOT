@@ -2093,6 +2093,7 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "برای هشتگ‌گذاری هوشمند، همراه عکس یا ویدئو یک توضیح کوتاه هم بفرست تا موضوع پست را تشخیص بدهم.");
       return;
     }
+    await env.LINKDONI_KV.delete("admin_publish_mode:" + userId);
     const seoProgress = await sendText(env, chatId, "🤖 در حال ساخت ۵ هشتگ مرتبط...");
     let hashtags;
     try {
