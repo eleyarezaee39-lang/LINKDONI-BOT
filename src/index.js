@@ -2042,8 +2042,12 @@ async function handleCallback(env, query) {
       await storage(env).delete(draftKey);
       await safeAnswerCallback(env, query.id, "زمان‌بندی ثبت شد.");
       await editScheduleMessage(env, query,
-        "✅ زمان‌بندی با موفقیت ثبت شد.\n📅 " + job.persianLabel +
-        "\n⏰ " + job.hour + ":" + job.minute + " به وقت ایران\n📌 مقصد: " + (selectedDestinations.length === 1 ? "لینکدونی " + selectedDestinations[0].index : "همه لینکدونی‌ها"),
+        "✅ زمان‌بندی با موفقیت ثبت شد | Schedule saved successfully.\\n" +
+        "📅 تاریخ | Date: " + job.persianLabel +
+        "\\n⏰ ساعت | Time: " + job.hour + ":" + job.minute + " (به وقت ایران | Iran time)" +
+        "\\n📌 مقصد | Destination: " + (selectedDestinations.length === 1
+          ? "لینکدونی " + selectedDestinations[0].index + " | Linkdoni " + selectedDestinations[0].index
+          : "همه لینکدونی‌ها | All Linkdonis"),
         { inline_keyboard: [] });
       return;
     }
