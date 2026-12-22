@@ -568,6 +568,16 @@ async function answerCallback(env, callbackId, text) {
   return tg(env, "answerCallbackQuery", { callback_query_id: callbackId, text });
 }
 
+async function safeAnswerCallback(env, callbackId, text) {
+  try {
+    await answerCallback(env, callbackId, text);
+  } catch (error) {
+    // Callback queries may already have been acknowledged or may have expired.
+    // Never let a duplicate/expired acknowledgement prevent the actual action.
+    console.warn("Callback acknowledgement skipped:", error?.message || error);
+  }
+}
+
 async function editPanelMessage(env, query, text, keyboard = panelKeyboard()) {
   if (!query.message) throw new Error("Panel message is unavailable");
   return tg(env, "editMessageText", {
@@ -1371,7 +1381,7 @@ async function handleCallback(env, query) {
       }
     };
     await env.LINKDONI_KV.put("schedule_draft:" + id, JSON.stringify(draft));
-    await answerCallback(env, query.id, "ابتدا لینکدونی مقصد را انتخاب کن.");
+    await safeAnswerCallback(env, query.id, "منوی انتخاب مقصد باز شد.");
     // Start the scheduling wizard in a dedicated text message.
     // The source suggestion may contain a photo/video, whose caption editing
     // can fail or behave inconsistently across Telegram clients and stages.
@@ -1382,6 +1392,9 @@ async function handleCallback(env, query) {
   }
 
   if (data.startsWith("schedule_")) {
+    // Acknowledge immediately so Telegram does not leave the button spinning
+    // while KV reads/writes or message edits are being processed.
+    await safeAnswerCallback(env, query.id, "در حال پردازش زمان‌بندی...");
     const draftKey = "schedule_draft:" + id;
     const draftRaw = await env.LINKDONI_KV.get(draftKey);
     const cancelJobMatch = data.match(/^schedule_cancel_job:([a-z0-9-]+)$/i);
@@ -1395,12 +1408,12 @@ async function handleCallback(env, query) {
           await env.LINKDONI_KV.put(key, JSON.stringify(job));
         }
       }
-      await answerCallback(env, query.id, "زمان‌بندی لغو شد.");
+      await safeAnswerCallback(env, query.id, "زمان‌بندی لغو شد.");
       await editScheduleMessage(env, query, "❌ زمان‌بندی لغو شد.", { inline_keyboard: [] });
       return;
     }
     if (!draftRaw) {
-      await answerCallback(env, query.id, "پیش‌نویس زمان‌بندی پیدا نشد؛ دوباره شروع کن.");
+      await safeAnswerCallback(env, query.id, "پیش‌نویس زمان‌بندی پیدا نشد؛ دوباره شروع کن.");
       return;
     }
     const draft = JSON.parse(draftRaw);
@@ -1411,13 +1424,13 @@ async function handleCallback(env, query) {
         ? configured
         : configured.filter((item) => item.index === Number(destinationMatch[1]));
       if (!selected.length) {
-        await answerCallback(env, query.id, "این لینکدونی تنظیم نشده است.");
+        await safeAnswerCallback(env, query.id, "این لینکدونی تنظیم نشده است.");
         return;
       }
       draft.destinations = selected;
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
       const label = selected.length === 1 ? "لینکدونی " + selected[0].index : "همه لینکدونی‌ها";
-      await answerCallback(env, query.id, "مقصد انتخاب شد: " + label);
+      await safeAnswerCallback(env, query.id, "مقصد انتخاب شد: " + label);
       if (draft.dueAt) {
         await editScheduleMessage(env, query,
           "📋 تأیید زمان‌بندی\n\n📅 " + draft.persianLabel +
@@ -1449,17 +1462,17 @@ async function handleCallback(env, query) {
     const minuteMatch = data.match(/^schedule_minute:(\d{2})$/);
 
     if (yearsMatch) {
-      await answerCallback(env, query.id, "انتخاب سال");
+      await safeAnswerCallback(env, query.id, "انتخاب سال");
       await editScheduleMessage(env, query, "سال موردنظر را انتخاب کن:", scheduleYearKeyboard(Number(yearsMatch[1])));
       return;
     }
     if (yearMatch) {
-      await answerCallback(env, query.id, "سال انتخاب شد.");
+      await safeAnswerCallback(env, query.id, "سال انتخاب شد.");
       await editScheduleMessage(env, query, "ماه موردنظر را انتخاب کن:", scheduleMonthKeyboard(Number(yearMatch[1])));
       return;
     }
     if (monthsMatch) {
-      await answerCallback(env, query.id, "انتخاب ماه");
+      await safeAnswerCallback(env, query.id, "انتخاب ماه");
       await editScheduleMessage(env, query, "ماه موردنظر را انتخاب کن:", scheduleMonthKeyboard(Number(monthsMatch[1])));
       return;
     }
@@ -1467,22 +1480,22 @@ async function handleCallback(env, query) {
       const year = Number(monthPickMatch[1]);
       const month = Number(monthPickMatch[2]);
       if (month < 1 || month > 12) {
-        await answerCallback(env, query.id, "ماه نامعتبر است.");
+        await safeAnswerCallback(env, query.id, "ماه نامعتبر است.");
         return;
       }
       const date = gregorianIso(new Date(gregorianDayForJalali(year, month, 1)));
-      await answerCallback(env, query.id, "ماه انتخاب شد.");
+      await safeAnswerCallback(env, query.id, "ماه انتخاب شد.");
       await editScheduleMessage(env, query, "🗓 سال و ماه انتخاب شد؛ حالا روز دقیق انتشار را انتخاب کن:", persianCalendarKeyboard(date));
       return;
     }
     if (weekMatch) {
-      await answerCallback(env, query.id, "نمایش هفته");
+      await safeAnswerCallback(env, query.id, "نمایش هفته");
       await editScheduleMessage(env, query, "🗓 روز موردنظر این هفته را انتخاب کن:", persianWeekKeyboard(weekMatch[1]));
       return;
     }
 
     if (monthMatch) {
-      await answerCallback(env, query.id, "ماه انتخاب شد.");
+      await safeAnswerCallback(env, query.id, "ماه انتخاب شد.");
       await editScheduleMessage(env, query, "🗓 روز انتشار را انتخاب کن:", persianCalendarKeyboard(monthMatch[1]));
       return;
     }
@@ -1493,14 +1506,14 @@ async function handleCallback(env, query) {
         timeZone: IRAN_TIMEZONE, dateStyle: "long"
       }).format(new Date(dayMatch[1] + "T12:00:00Z"));
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
-      await answerCallback(env, query.id, "روز انتخاب شد.");
+      await safeAnswerCallback(env, query.id, "روز انتخاب شد.");
       await editScheduleMessage(env, query, "⏰ ساعت انتشار در " + draft.persianLabel + " را انتخاب کن:", scheduleHourKeyboard());
       return;
     }
     if (hourMatch) {
       draft.hour = hourMatch[1];
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
-      await answerCallback(env, query.id, "ساعت انتخاب شد.");
+      await safeAnswerCallback(env, query.id, "ساعت انتخاب شد.");
       await editScheduleMessage(env, query, "دقیقه انتشار را انتخاب کن:", scheduleMinuteKeyboard(draft.hour));
       return;
     }
@@ -1508,14 +1521,14 @@ async function handleCallback(env, query) {
       draft.minute = minuteMatch[1];
       draft.dueAt = scheduledEpoch(draft.day, draft.hour, draft.minute);
       if (draft.dueAt <= Date.now() + 60000) {
-        await answerCallback(env, query.id, "این زمان گذشته یا خیلی نزدیک است.");
+        await safeAnswerCallback(env, query.id, "این زمان گذشته یا خیلی نزدیک است.");
         await editScheduleMessage(env, query, "زمان دیگری انتخاب کن:", scheduleHourKeyboard());
         return;
       }
       await env.LINKDONI_KV.put(draftKey, JSON.stringify(draft));
       const selected = draft.destinations || [];
       const label = selected.length === 1 ? "لینکدونی " + selected[0].index : "همه لینکدونی‌ها";
-      await answerCallback(env, query.id, "زمان انتخاب شد.");
+      await safeAnswerCallback(env, query.id, "زمان انتخاب شد.");
       await editScheduleMessage(env, query,
         "📋 تأیید زمان‌بندی\n\n📅 " + draft.persianLabel +
         "\n⏰ " + draft.hour + ":" + draft.minute + " به وقت ایران" +
@@ -1531,24 +1544,24 @@ async function handleCallback(env, query) {
     }
     if (data === "schedule_back_destination") {
       const channels = await getChannels(env);
-      await answerCallback(env, query.id, "انتخاب دوباره مقصد");
+      await safeAnswerCallback(env, query.id, "انتخاب دوباره مقصد");
       await editScheduleMessage(env, query, "📌 مقصد انتشار را انتخاب کن:", scheduleDestinationKeyboard(channels));
       return;
     }
     if (data === "schedule_back_hours") {
-      await answerCallback(env, query.id, "انتخاب ساعت");
+      await safeAnswerCallback(env, query.id, "انتخاب ساعت");
       await editScheduleMessage(env, query, "ساعت انتشار را انتخاب کن:", scheduleHourKeyboard());
       return;
     }
     if (data === "schedule_back_calendar") {
-      await answerCallback(env, query.id, "تقویم شمسی");
+      await safeAnswerCallback(env, query.id, "تقویم شمسی");
       const anchor = draft.day || gregorianIso(new Date(Date.now() + IRAN_OFFSET_MS));
       await editScheduleMessage(env, query, "🗓 تقویم شمسی؛ سال، ماه و روز را خودت انتخاب کن:", persianCalendarKeyboard(anchor));
       return;
     }
     if (data === "schedule_cancel") {
       await env.LINKDONI_KV.delete(draftKey);
-      await answerCallback(env, query.id, "زمان‌بندی لغو شد.");
+      await safeAnswerCallback(env, query.id, "زمان‌بندی لغو شد.");
       await sendText(env, id, "❌ زمان‌بندی لغو شد.");
       return;
     }
@@ -1558,7 +1571,7 @@ async function handleCallback(env, query) {
         configured.some((current) => current.index === item.index && current.channel === item.channel)
       );
       if (!selectedDestinations.length) {
-        await answerCallback(env, query.id, "لینکدونی انتخاب‌شده دیگر تنظیم نیست؛ دوباره مقصد را انتخاب کن.");
+        await safeAnswerCallback(env, query.id, "لینکدونی انتخاب‌شده دیگر تنظیم نیست؛ دوباره مقصد را انتخاب کن.");
         await editScheduleMessage(env, query, "📌 مقصد انتشار را انتخاب کن:", scheduleDestinationKeyboard(configured));
         return;
       }
@@ -1569,7 +1582,7 @@ async function handleCallback(env, query) {
       const existingJob = await env.LINKDONI_KV.get(jobKey);
       if (existingJob) {
         await markBatchItemScheduled(env, id, draft, jobId);
-        await answerCallback(env, query.id, "این پست قبلاً زمان‌بندی شده است.");
+        await safeAnswerCallback(env, query.id, "این پست قبلاً زمان‌بندی شده است.");
         await env.LINKDONI_KV.delete(draftKey);
         return;
       }
@@ -1592,7 +1605,7 @@ async function handleCallback(env, query) {
       await env.LINKDONI_KV.put(jobKey, JSON.stringify(job));
       await markBatchItemScheduled(env, id, draft, jobId);
       await env.LINKDONI_KV.delete(draftKey);
-      await answerCallback(env, query.id, "زمان‌بندی ثبت شد.");
+      await safeAnswerCallback(env, query.id, "زمان‌بندی ثبت شد.");
       await editScheduleMessage(env, query,
         "✅ زمان‌بندی با موفقیت ثبت شد.\n📅 " + job.persianLabel +
         "\n⏰ " + job.hour + ":" + job.minute + " به وقت ایران\n📌 مقصد: " + (selectedDestinations.length === 1 ? "لینکدونی " + selectedDestinations[0].index : "همه لینکدونی‌ها"),
