@@ -327,6 +327,16 @@ function mainMenuKeyboard() {
   });
 }
 
+function adminBottomKeyboard(webAppUrl = "") {
+  if (!webAppUrl) return undefined;
+  return {
+    keyboard: [[{ text: "🌐 ورود به سایت مدیریت", web_app: { url: webAppUrl } }]],
+    resize_keyboard: true,
+    is_persistent: true,
+    one_time_keyboard: false
+  };
+}
+
 function panelKeyboard(group = "root", webAppUrl = "") {
   const groups = {
     publish: [
@@ -358,7 +368,6 @@ function panelKeyboard(group = "root", webAppUrl = "") {
     [{ text: "📊 وضعیت و ULTRA ▾", callback_data: "panel_group:monitor" }],
     [{ text: "🤖 هوش مصنوعی ▾", callback_data: "panel_group:ai" }]
   ];
-  if (webAppUrl) rootRows.push([{ text: "🌐 ورود به سایت مدیریت", web_app: { url: webAppUrl } }]);
   return adminStyledKeyboard({ inline_keyboard: rootRows });
 }
 
@@ -1929,7 +1938,7 @@ async function handleMessage(env, message) {
 
   if (text.startsWith("/start") || text === "🚀 استارت") {
     if (admin) {
-      await sendText(env, chatId, "⚙️ سلام مدیر عزیز 👋\\nاز دکمه‌های پایین برای دسترسی سریع به استارت و راهنما استفاده کن.", { reply_markup: mainMenuKeyboard() });
+      await sendText(env, chatId, "⚙️ سلام مدیر عزیز 👋\\nدکمه ورود به سایت مدیریت همیشه پایین صفحه در دسترس است.", { reply_markup: adminBottomKeyboard(env.WEBAPP_URL) });
       await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
     } else if (await isAllowed(env, userId)) {
       await sendText(env, chatId, "سلام! 🌟\\nپیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
