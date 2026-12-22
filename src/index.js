@@ -2470,7 +2470,11 @@ export default {
         const user = await verifyTelegramInitData(String(body?.initData || ""), env.BOT_TOKEN, adminIds(env));
         if (!user) return json({ ok: false, error: "هویت مدیر تأیید نشد." }, 401);
         const action = url.pathname.endsWith("/overview") ? "overview" : String(body.action || "");
-        const health = action === "ultra_health" ? await runUltraHealthCheck(env) : null;
+        let health = action === "ultra_health" ? await runUltraHealthCheck(env) : null;
+        if (!health) {
+          try { health = JSON.parse((await env.LINKDONI_KV.get("ultra:last_health")) || "null"); }
+          catch { health = null; }
+        }
         if (action === "set_channel") {
           const index = Number(body.index);
           const channel = String(body.channel || "").trim();
