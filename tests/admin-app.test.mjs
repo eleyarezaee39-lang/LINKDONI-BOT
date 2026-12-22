@@ -8,7 +8,7 @@ const adminId = 123456789;
 function signedInitData(user, authDate = Math.floor(Date.now()/1000)) {
   const params = new URLSearchParams({ auth_date: String(authDate), user: JSON.stringify(user), query_id: "AAE-test" });
   const check = [...params.entries()].sort(([a],[b]) => a.localeCompare(b)).map(([k,v]) => k+"="+v).join("\n");
-  const secret = createHmac("sha256", token).update("WebAppData").digest();
+  const secret = createHmac("sha256", "WebAppData").update(token).digest();
   params.set("hash", createHmac("sha256", secret).update(check).digest("hex"));
   return params.toString();
 }
