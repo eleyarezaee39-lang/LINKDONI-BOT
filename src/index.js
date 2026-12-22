@@ -219,6 +219,18 @@ async function setAllowed(env, id, allowed) {
   else await env.LINKDONI_KV.delete(`allowed:${id}`);
 }
 
+async function readStoredArray(env, key) {
+  try {
+    const raw = await env.LINKDONI_KV.get(key);
+    if (!raw) return [];
+    const value = JSON.parse(raw);
+    return Array.isArray(value) ? value : [];
+  } catch (error) {
+    console.error("Could not read stored ULTRA array", key, error);
+    return [];
+  }
+}
+
 async function notifyAdmins(env, text, extra = {}) {
   for (const id of adminIds(env)) {
     try { await sendText(env, id, text, extra); } catch (e) { console.error("Admin notification failed", e); }
@@ -2590,13 +2602,13 @@ export default {
           } catch {}
         }
         schedules.sort((a,b) => a.id.localeCompare(b.id));
-        const incidentsRaw = JSON.parse((await env.LINKDONI_KV.get("guardian:incidents")) || "[]");
-        const incidents = Array.isArray(incidentsRaw) ? incidentsRaw.slice(-30).map(x => ({
+        const incidentsRaw = await readStoredArray(env, "guardian:incidents");
+        const incidents = incidentsRaw.slice(-30).map(x => ({
           at: Number(x.at || 0), category: String(x.category || ""), error: String(x.error || "")
         })) : [];
         const users = (await listAllKeys(env, "allowed:")).map(x => x.name.slice(8)).slice(0, 200);
-        const eventsRaw = JSON.parse((await env.LINKDONI_KV.get("ultra_events")) || "[]");
-        const events = Array.isArray(eventsRaw) ? eventsRaw.slice(-100).reverse().map(x => ({
+        const eventsRaw = await readStoredArray(env, "ultra_events");
+        const events = eventsRaw.slice(-100).reverse().map(x => ({
           at: Number(x.at || 0), type: String(x.type || ""), text: String(x.text || "")
         })) : [];
         const heartbeat = Number(await env.LINKDONI_KV.get("ultra_cron_heartbeat") || 0);
