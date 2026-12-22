@@ -18,7 +18,9 @@ function isAdmin(id, env) {
 function describeInlineMenu(text, keyboard) {
   if (!keyboard || !Array.isArray(keyboard.inline_keyboard)) return text;
   const descriptions = new Map([
-    [/^panel_group:publish$/, "انتشار و زمان‌بندی: انتخاب مقصدها، مدیریت انتشارهای آینده و زمان‌بندی چند پست."],
+    [/^panel_group:publish$/, "انتشار پست: ورود به حالت ارسال پست، انتخاب مقصد، زمان‌بندی و مدیریت انتشارهای آینده."],
+    [/^publish_mode$/, "انتشار پست جدید: ورود به حالت آماده‌سازی و ارسال پست توسط مدیر."],
+    [/^publish_mode_cancel$/, "خروج از حالت انتشار پست بدون ارسال محتوا."],
     [/^panel_group:manage$/, "تنظیمات و کاربران: مدیریت ظاهر دکمه‌ها، دسترسی کاربران و راهنمای ربات."],
     [/^panel_group:monitor$/, "وضعیت و ULTRA: مشاهده سلامت ربات، گزارش رویدادها و پیگیری انتشارهای ناموفق."],
     [/^panel_group:ai$/, "هوش مصنوعی: ورود به دستیار مشاور مدیران برای نوشتن، سئو، تولید محتوا و تحلیل."],
@@ -327,6 +329,7 @@ function mainMenuKeyboard() {
 function panelKeyboard(group = "root") {
   const groups = {
     publish: [
+      [{ text: "✍️ انتشار پست جدید", callback_data: "publish_mode" }],
       [{ text: "🗂 لینکدونی‌ها", callback_data: "channels" }],
       [{ text: "🕒 زمان‌بندی انتشار", callback_data: "schedules" }],
       [{ text: "🗂 زمان‌بندی چند پست", callback_data: "batch_start" }]
@@ -349,7 +352,7 @@ function panelKeyboard(group = "root") {
     ] });
   }
   return adminStyledKeyboard({ inline_keyboard: [
-    [{ text: "📤 انتشار و زمان‌بندی ▾", callback_data: "panel_group:publish" }],
+    [{ text: "📤 انتشار پست ▾", callback_data: "panel_group:publish" }],
     [{ text: "⚙️ تنظیمات و کاربران ▾", callback_data: "panel_group:manage" }],
     [{ text: "📊 وضعیت و ULTRA ▾", callback_data: "panel_group:monitor" }],
     [{ text: "🤖 هوش مصنوعی ▾", callback_data: "panel_group:ai" }]
@@ -1061,6 +1064,36 @@ function appendSEOHashtagsWithEntities(content, entities, tags, maxLength) {
 async function handleCallback(env, query) {
   const id = query.from.id;
   const data = query.data || "";
+
+  if (data === "publish_mode") {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "انتشار پست فقط برای مدیران در گفت‌وگوی خصوصی است.");
+      return;
+    }
+    await env.LINKDONI_KV.put("admin_publish_mode:" + id, "1", { expirationTtl: 60 * 60 * 2 });
+    await answerCallback(env, query.id, "حالت انتشار پست فعال شد.");
+    await sendText(env, id,
+      "✍️ حالت انتشار پست فعال شد.\n\nحالا متن، عکس یا ویدئوی پست را همین‌جا ارسال کن. ربات پیش‌نمایش و هشتگ‌ها را آماده می‌کند و سپس می‌توانی انتشار فوری یا زمان‌بندی را انتخاب کنی.",
+      { reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "❌ خروج از حالت انتشار", callback_data: "publish_mode_cancel", style: "danger" }]] }) }
+    );
+    return;
+  }
+
+  if (data === "publish_mode_cancel") {
+    if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
+      await answerCallback(env, query.id, "این گزینه فقط برای مدیران در گفت‌وگوی خصوصی است.");
+      return;
+    }
+    await env.LINKDONI_KV.delete("admin_publish_mode:" + id);
+    await answerCallback(env, query.id, "از حالت انتشار خارج شدی.");
+    await tg(env, "editMessageText", {
+      chat_id: id,
+      message_id: query.message.message_id,
+      text: "❌ حالت انتشار پست بسته شد. برای شروع دوباره از پنل «انتشار پست» را انتخاب کن.",
+      reply_markup: adminStyledKeyboard({ inline_keyboard: [[{ text: "⚙️ بازگشت به پنل", callback_data: "panel_group:root" }]] })
+    });
+    return;
+  }
 
   const panelGroupMatch = data.match(/^panel_group:(root|publish|manage|monitor|ai)$/);
   if (panelGroupMatch) {
