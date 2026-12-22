@@ -283,6 +283,110 @@ async function recordUltraEvent(env, event) {
   }
 }
 
+async function runUltraHealthCheck(env) {
+  const startedAt = Date.now();
+  const checks = [];
+  const add = (key, label, status, detail, durationMs = 0) => checks.push({
+    key, label, status, detail: String(detail || "").slice(0, 240), durationMs
+  });
+
+  // KV read/write/delete probe uses a unique short-lived diagnostic key only.
+  const kvStarted = Date.now();
+  try {
+    if (!env.LINKDONI_KV) throw new Error("KV binding LINKDONI_KV is missing");
+    const probeKey = "ultra:health-probe:" + crypto.randomUUID();
+    await env.LINKDONI_KV.put(probeKey, "ok", { expirationTtl: 60 });
+    const probe = await env.LINKDONI_KV.get(probeKey);
+    await env.LINKDONI_KV.delete(probeKey);
+    if (probe !== "ok") throw new Error("KV read-after-write verification failed");
+    add("kv", "ذخیره‌سازی KV", "ok", "خواندن، نوشتن و حذف آزمایشی موفق بود.", Date.now() - kvStarted);
+  } catch (error) {
+    add("kv", "ذخیره‌سازی KV", "error", error?.message || error, Date.now() - kvStarted);
+  }
+
+  const telegramStarted = Date.now();
+  try {
+    const me = await tg(env, "getMe", {});
+    add("telegram", "اتصال Telegram Bot API", "ok",
+      "ربات متصل است: @" + String(me?.username || "بدون نام کاربری") + " | شناسه " + String(me?.id || "نامشخص"),
+      Date.now() - telegramStarted);
+  } catch (error) {
+    add("telegram", "اتصال Telegram Bot API", "error", error?.message || error, Date.now() - telegramStarted);
+  }
+
+  const aiStarted = Date.now();
+  try {
+    if (!env.AI || typeof env.AI.run !== "function") throw new Error("Workers AI binding AI is missing");
+    const result = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+      messages: [{ role: "user", content: "Reply with exactly: OK" }],
+      max_tokens: 8,
+      temperature: 0
+    });
+    const answer = String(result?.response || result?.result || "").trim();
+    if (!answer) throw new Error("AI returned an empty response");
+    add("ai", "هوش مصنوعی ULTRA", "ok", "مدل پاسخ آزمایشی داد: " + answer.slice(0, 80), Date.now() - aiStarted);
+  } catch (error) {
+    add("ai", "هوش مصنوعی ULTRA", "error", error?.message || error, Date.now() - aiStarted);
+  }
+
+  const cronStarted = Date.now();
+  try {
+    const raw = await env.LINKDONI_KV.get("ultra_cron_heartbeat");
+    const heartbeat = Number(raw || 0);
+    if (!heartbeat) add("cron", "اجرای زمان‌بند Cron", "warning", "هنوز heartbeat ثبت نشده است.", Date.now() - cronStarted);
+    else {
+      const ageMs = Math.max(0, Date.now() - heartbeat);
+      add("cron", "اجرای زمان‌بند Cron", ageMs <= 120000 ? "ok" : "warning",
+        "آخرین اجرا " + Math.round(ageMs / 1000) + " ثانیه قبل؛ " +
+        new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }),
+        Date.now() - cronStarted);
+    }
+  } catch (error) {
+    add("cron", "اجرای زمان‌بند Cron", "error", error?.message || error, Date.now() - cronStarted);
+  }
+
+  const channelStarted = Date.now();
+  try {
+    const channels = await getChannels(env);
+    add("channels", "مقصدهای انتشار", channels.length ? "ok" : "warning",
+      channels.length + " مقصد از ۵ مقصد تنظیم شده است.", Date.now() - channelStarted);
+  } catch (error) {
+    add("channels", "مقصدهای انتشار", "error", error?.message || error, Date.now() - channelStarted);
+  }
+
+  const scheduleStarted = Date.now();
+  try {
+    const keys = await listAllKeys(env, "schedule:");
+    const statuses = { pending: 0, processing: 0, done: 0, partial: 0, failed: 0, cancelled: 0 };
+    for (const item of keys) {
+      const raw = await env.LINKDONI_KV.get(item.name);
+      if (!raw) continue;
+      try {
+        const job = JSON.parse(raw);
+        if (Object.prototype.hasOwnProperty.call(statuses, job.status)) statuses[job.status]++;
+      } catch {}
+    }
+    add("schedules", "صف زمان‌بندی انتشار", "ok",
+      "در انتظار " + statuses.pending + " | پردازش " + statuses.processing +
+      " | موفق " + statuses.done + " | ناقص " + statuses.partial + " | ناموفق " + statuses.failed +
+      " | لغوشده " + statuses.cancelled, Date.now() - scheduleStarted);
+  } catch (error) {
+    add("schedules", "صف زمان‌بندی انتشار", "error", error?.message || error, Date.now() - scheduleStarted);
+  }
+
+  const failed = checks.filter(x => x.status === "error").length;
+  const warnings = checks.filter(x => x.status === "warning").length;
+  const overall = failed ? "error" : warnings ? "warning" : "ok";
+  const report = { checkedAt: Date.now(), durationMs: Date.now() - startedAt, overall, checks };
+  try {
+    await env.LINKDONI_KV.put("ultra:last_health", JSON.stringify(report), { expirationTtl: 60 * 60 * 24 * 7 });
+    await recordUltraEvent(env, { type: "ultra_health_check", text: "بررسی سلامت ULTRA: " + (failed ? failed + " خطا" : warnings ? warnings + " هشدار" : "همه بررسی‌ها موفق") });
+  } catch (error) {
+    console.error("ULTRA health report storage failed", error);
+  }
+  return report;
+}
+
 function retryDelayMs(error, fallbackMs) {
   const retryAfter = Number(error?.retryAfter || 0);
   if (retryAfter > 0) return Math.min(24 * 60 * 60 * 1000, retryAfter * 1000 + 1000);
@@ -2366,6 +2470,7 @@ export default {
         const user = await verifyTelegramInitData(String(body?.initData || ""), env.BOT_TOKEN, adminIds(env));
         if (!user) return json({ ok: false, error: "هویت مدیر تأیید نشد." }, 401);
         const action = url.pathname.endsWith("/overview") ? "overview" : String(body.action || "");
+        const health = action === "ultra_health" ? await runUltraHealthCheck(env) : null;
         if (action === "set_channel") {
           const index = Number(body.index);
           const channel = String(body.channel || "").trim();
@@ -2445,6 +2550,7 @@ export default {
           ok: true,
           user: { id: user.id, first_name: user.first_name || "" },
           channels, schedules, incidents, users,
+          health,
           heartbeat: heartbeat ? new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) : null
         });
       } catch (error) {
