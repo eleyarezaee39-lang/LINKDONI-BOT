@@ -253,9 +253,15 @@ async function storageDelete(env, key) {
     if (!isKvCapacityError(error)) throw error;
   }
   if (env.DB) {
-    await ensureD1Fallback(env);
-    await env.DB.prepare("DELETE FROM linkdoni_kv_fallback WHERE key = ?")
-      .bind(String(key)).run();
+    try {
+      await ensureD1Fallback(env);
+      await env.DB.prepare("DELETE FROM linkdoni_kv_fallback WHERE key = ?")
+        .bind(String(key)).run();
+    } catch (d1Error) {
+      if (kvError) throw new Error("KV delete capacity reached and D1 fallback delete failed: " +
+        String(d1Error.message || d1Error));
+      console.error("D1 fallback cleanup failed after KV delete", d1Error);
+    }
   } else if (kvError) {
     throw kvError;
   }
@@ -270,19 +276,25 @@ async function storageList(env, options = {}) {
     for (const item of page.keys || []) merged.set(item.name, item);
   } catch (error) {
     kvError = error;
-    if (!isKvCapacityError(error)) throw error;
   }
   if (env.DB) {
-    await ensureD1Fallback(env);
-    const rows = await env.DB.prepare(
-      "SELECT key FROM linkdoni_kv_fallback " +
-      "WHERE substr(key, 1, ?) = ? AND (expires_at IS NULL OR expires_at > ?) " +
-      "ORDER BY key LIMIT 1000"
-    ).bind(prefix.length, prefix, Date.now()).all();
-    for (const row of rows.results || []) merged.set(row.key, { name: row.key });
+    try {
+      await ensureD1Fallback(env);
+      const rows = await env.DB.prepare(
+        "SELECT key FROM linkdoni_kv_fallback " +
+        "WHERE substr(key, 1, ?) = ? AND (expires_at IS NULL OR expires_at > ?) " +
+        "ORDER BY key LIMIT 1000"
+      ).bind(prefix.length, prefix, Date.now()).all();
+      for (const row of rows.results || []) merged.set(row.key, { name: row.key });
+    } catch (d1Error) {
+      if (kvError) throw new Error("KV list and D1 fallback list both failed: " +
+        String(kvError.message || kvError) + " | " + String(d1Error.message || d1Error));
+      console.error("D1 fallback list unavailable; continuing with KV keys", d1Error);
+    }
   } else if (kvError) {
     throw kvError;
   }
+  if (kvError && !env.DB) throw kvError;
   const keys = [...merged.values()].sort((a, b) => a.name.localeCompare(b.name));
   return { keys, list_complete: true, cursor: undefined };
 }
