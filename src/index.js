@@ -2804,11 +2804,14 @@ export default {
           if (!raw) return json({ ok: false, error: "زمان‌بندی پیدا نشد." }, 404);
           const job = JSON.parse(raw);
           if (job.status !== "pending") return json({ ok: false, error: "فقط زمان‌بندی در انتظار قابل ویرایش است." }, 409);
+          const date = new Date(day + "T12:00:00Z");
+          if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== day) {
+            return json({ ok: false, error: "تاریخ انتخاب‌شده معتبر نیست." }, 400);
+          }
           const dueAt = scheduledEpoch(day, hour, minute);
           if (!Number.isFinite(dueAt) || dueAt <= Date.now() + 60000) {
             return json({ ok: false, error: "زمان جدید باید حداقل یک دقیقه در آینده باشد." }, 400);
           }
-          const date = new Date(day + "T12:00:00Z");
           job.day = day;
           job.hour = hour;
           job.minute = minute;
