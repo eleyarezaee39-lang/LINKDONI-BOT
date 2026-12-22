@@ -231,6 +231,17 @@ async function readStoredArray(env, key) {
   }
 }
 
+function buildAdminAnalytics(events, now = Date.now()) {
+  const recent = (Array.isArray(events) ? events : []).filter((event) => {
+    const at = Number(event?.at || 0);
+    return at > 0 && at <= now && now - at <= 7 * 24 * 60 * 60 * 1000;
+  });
+  return {
+    eventsLast7Days: recent.length,
+    panelPublishesLast7Days: recent.filter((event) => event?.type === "admin_site_publish").length
+  };
+}
+
 async function notifyAdmins(env, text, extra = {}) {
   for (const id of adminIds(env)) {
     try { await sendText(env, id, text, extra); } catch (e) { console.error("Admin notification failed", e); }
@@ -2616,6 +2627,7 @@ export default {
           ok: true,
           user: { id: user.id, first_name: user.first_name || "" },
           channels, schedules, incidents, events, users,
+          analytics: buildAdminAnalytics(events),
           health,
           heartbeat: heartbeat ? new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) : null
         });
