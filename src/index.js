@@ -448,12 +448,18 @@ function mainMenuKeyboard() {
 }
 
 function adminBottomKeyboard(webAppUrl = "") {
-  if (!webAppUrl) return undefined;
+  const firstRow = webAppUrl
+    ? [{ text: "🌐 سایت مدیریت", web_app: { url: webAppUrl }, style: "primary" }]
+    : [];
   return {
-    keyboard: [[{ text: "🌐 ورود به سایت مدیریت", web_app: { url: webAppUrl } }]],
+    keyboard: [
+      ...firstRow.length ? [firstRow] : [],
+      [{ text: "🚀 استارت" }, { text: "📚 راهنما" }]
+    ],
     resize_keyboard: true,
     is_persistent: true,
-    one_time_keyboard: false
+    one_time_keyboard: false,
+    input_field_placeholder: "از منوی مدیریت استفاده کن"
   };
 }
 
@@ -2058,7 +2064,7 @@ async function handleMessage(env, message) {
 
   if (text.startsWith("/start") || text === "🚀 استارت") {
     if (admin) {
-      await sendText(env, chatId, "⚙️ سلام مدیر عزیز 👋\\nدکمه ورود به سایت مدیریت همیشه پایین صفحه در دسترس است.", { reply_markup: adminBottomKeyboard(env.WEBAPP_URL) });
+      await sendText(env, chatId, "⚙️ سلام مدیر عزیز 👋\\nاز منوی پایین می‌توانی وارد سایت مدیریت شوی یا از استارت و راهنما استفاده کنی.", { reply_markup: adminBottomKeyboard(env.WEBAPP_URL) });
       await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
     } else if (await isAllowed(env, userId)) {
       await sendText(env, chatId, "سلام! 🌟\\nپیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
@@ -2074,7 +2080,7 @@ async function handleMessage(env, message) {
   }
 
   if (text === "/help" || text.startsWith("/help@") || text === "📚 راهنما") {
-    await sendText(env, chatId, admin ? adminHelpText() : userHelpText(), { reply_markup: mainMenuKeyboard() });
+    await sendText(env, chatId, admin ? adminHelpText() : userHelpText(), { reply_markup: admin ? adminBottomKeyboard(env.WEBAPP_URL) : mainMenuKeyboard() });
     return;
   }
 
@@ -2570,11 +2576,15 @@ export default {
           at: Number(x.at || 0), category: String(x.category || ""), error: String(x.error || "")
         })) : [];
         const users = (await listAllKeys(env, "allowed:")).map(x => x.name.slice(8)).slice(0, 200);
+        const eventsRaw = JSON.parse((await env.LINKDONI_KV.get("ultra_events")) || "[]");
+        const events = Array.isArray(eventsRaw) ? eventsRaw.slice(-100).reverse().map(x => ({
+          at: Number(x.at || 0), type: String(x.type || ""), text: String(x.text || "")
+        })) : [];
         const heartbeat = Number(await env.LINKDONI_KV.get("ultra_cron_heartbeat") || 0);
         return json({
           ok: true,
           user: { id: user.id, first_name: user.first_name || "" },
-          channels, schedules, incidents, users,
+          channels, schedules, incidents, events, users,
           health,
           heartbeat: heartbeat ? new Date(heartbeat).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" }) : null
         });
