@@ -2079,6 +2079,14 @@ async function handleMessage(env, message) {
 
   const channel = await getChannel(env);
   if (admin) {
+    // Admin publishing is opt-in and one-post-at-a-time: only the private
+    // publish button may arm this path. Admin messages elsewhere never publish.
+    if (message.chat?.type !== "private") return;
+    const publishMode = await env.LINKDONI_KV.get("admin_publish_mode:" + userId);
+    if (publishMode !== "1") {
+      await sendText(env, chatId, "🔒 حالت انتشار غیرفعال است. برای ارسال پست، ابتدا از پنل مدیریت دکمه «📤 انتشار پست» و سپس «✍️ انتشار پست جدید» را بزن.");
+      return;
+    }
     if (!channel) {
       await sendText(env, chatId, "⚠️ ابتدا کانال مقصد را تنظیم کن:\n/setchannel @ChannelUsername");
       return;
@@ -2093,7 +2101,6 @@ async function handleMessage(env, message) {
       await sendText(env, chatId, "برای هشتگ‌گذاری هوشمند، همراه عکس یا ویدئو یک توضیح کوتاه هم بفرست تا موضوع پست را تشخیص بدهم.");
       return;
     }
-    await env.LINKDONI_KV.delete("admin_publish_mode:" + userId);
     const seoProgress = await sendText(env, chatId, "🤖 در حال ساخت ۵ هشتگ مرتبط...");
     let hashtags;
     try {
@@ -2134,6 +2141,7 @@ async function handleMessage(env, message) {
       });
     }
     try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: seoProgress.message_id }); } catch {}
+    await env.LINKDONI_KV.delete("admin_publish_mode:" + userId);
     return;
   }
 
