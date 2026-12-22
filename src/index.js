@@ -787,9 +787,24 @@ function scheduledEpoch(day, hour, minute) {
 }
 
 async function editScheduleMessage(env, query, text, keyboard) {
+  const message = query?.message || {};
+  const isMediaMessage = Boolean(
+    message.photo || message.video || message.document ||
+    message.animation || message.audio || message.voice
+  );
+  if (isMediaMessage) {
+    // Telegram rejects editMessageText for photo/video messages.
+    // Their inline keyboard and scheduling prompt must be updated via editMessageCaption.
+    return tg(env, "editMessageCaption", {
+      chat_id: message.chat.id,
+      message_id: message.message_id,
+      caption: text,
+      reply_markup: adminStyledKeyboard(keyboard)
+    });
+  }
   return tg(env, "editMessageText", {
-    chat_id: query.message.chat.id,
-    message_id: query.message.message_id,
+    chat_id: message.chat.id,
+    message_id: message.message_id,
     text,
     reply_markup: adminStyledKeyboard(keyboard),
     disable_web_page_preview: true
