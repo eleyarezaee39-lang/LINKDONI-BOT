@@ -1666,8 +1666,8 @@ async function handleCallback(env, query) {
   if (data === "home_start") {
     if (isAdmin(id, env)) {
       await answerCallback(env, query.id, "صفحه اصلی مدیر");
-      await editPanelMessage(env, query, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
       await storage(env).put("admin_panel_message:" + id, String(query.message.message_id));
+      await showAdminPanel(env, id, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
     } else if (await isAllowed(env, id)) {
       await answerCallback(env, query.id, "صفحه اصلی");
       await sendText(env, id, "سلام! 🌟 پیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
@@ -2201,8 +2201,8 @@ async function handleCallback(env, query) {
 
   if (data === "panel") {
     await answerCallback(env, query.id, "پنل اصلی");
-    await editPanelMessage(env, query, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
     await storage(env).put("admin_panel_message:" + id, String(query.message.message_id));
+    await showAdminPanel(env, id, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
     return;
   }
 
