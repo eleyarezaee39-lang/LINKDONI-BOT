@@ -1444,6 +1444,12 @@ async function handleCallback(env, query) {
   const id = query.from.id;
   const data = query.data || "";
 
+  // Enforce admin-only interaction before processing any callback, including legacy user menus.
+  if (!isAdmin(id, env)) {
+    await answerCallback(env, query.id, "⛔ این ربات فقط برای مدیران قابل استفاده است.");
+    return;
+  }
+
   if (data === "publish_mode") {
     if (!isAdmin(id, env) || query.message?.chat?.type !== "private") {
       await answerCallback(env, query.id, "انتشار پست فقط برای مدیران در گفت‌وگوی خصوصی است.");
@@ -2315,6 +2321,9 @@ async function handleMessage(env, message) {
   const chatId = message.chat.id;
   const text = (message.text || "").trim();
   const admin = isAdmin(userId, env);
+
+  // Non-admin users are recipients only; ignore every private/group message and command.
+  if (!admin) return;
 
   if (text.startsWith("/start") || text === "🚀 استارت") {
     if (admin) {
