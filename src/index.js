@@ -1521,13 +1521,12 @@ async function handleCallback(env, query) {
       return;
     }
     await answerCallback(env, query.id, "دسته‌بندی پنل");
-    await tg(env, "editMessageText", {
-      chat_id: query.message.chat.id,
-      message_id: query.message.message_id,
-      text: "⚙️ پنل مدیریت لینکدونی\\n\\n" + (panelGroupMatch[1] === "root" ? "یک بخش را انتخاب کن." : "ابزار موردنظر را انتخاب کن."),
-      reply_markup: panelKeyboard(panelGroupMatch[1], env.WEBAPP_URL),
-      disable_web_page_preview: true
-    });
+    await storage(env).put("admin_panel_message:" + id, String(query.message.message_id));
+    if (panelGroupMatch[1] === "root") {
+      await showAdminPanel(env, id, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
+    } else {
+      await editPanelMessage(env, query, "⚙️ پنل مدیریت لینکدونی\\n\\nابزار موردنظر را انتخاب کن.", panelKeyboard(panelGroupMatch[1], env.WEBAPP_URL));
+    }
     return;
   }
 
