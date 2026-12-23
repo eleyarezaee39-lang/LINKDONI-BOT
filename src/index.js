@@ -2201,7 +2201,8 @@ async function handleCallback(env, query) {
 
   if (data === "panel") {
     await answerCallback(env, query.id, "پنل اصلی");
-    await editPanelMessage(env, query, "✨ مرکز فرماندهی لینکدونی\n\nاز این پنل برای کنترل مقصدها، کاربران، ظاهر دکمه‌ها و وضعیت ربات استفاده کن.\nبرای دیدن آموزش کامل، «راهنمای کامل ربات» را بزن.");
+    await editPanelMessage(env, query, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
+    await storage(env).put("admin_panel_message:" + id, String(query.message.message_id));
     return;
   }
 
@@ -2374,7 +2375,7 @@ async function handleMessage(env, message) {
 
   if (text.startsWith("/panel") && admin) {
     if (message.chat?.type === "private") await setAdminMenuButton(env, chatId);
-    await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\n\nاز دکمه‌های زیر برای مدیریت ربات استفاده کن.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
+    await showAdminPanel(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این پنل بخش موردنظر را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
     return;
   }
 
