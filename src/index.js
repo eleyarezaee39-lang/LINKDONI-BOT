@@ -1049,6 +1049,40 @@ async function editPanelMessage(env, query, text, keyboard = panelKeyboard()) {
   });
 }
 
+async function showAdminPanel(env, chatId, text, keyboard = panelKeyboard("root", env.WEBAPP_URL)) {
+  const key = "admin_panel_message:" + chatId;
+  const previousId = Number(await storage(env).get(key) || 0);
+  // Remove any legacy persistent reply keyboard, then reuse one message for the whole admin panel.
+  const temporary = await sendText(env, chatId, "‎", { reply_markup: { remove_keyboard: true } });
+  if (previousId) {
+    try {
+      await tg(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: previousId,
+        text,
+        reply_markup: adminStyledKeyboard(keyboard),
+        disable_web_page_preview: true
+      });
+      if (temporary?.message_id) {
+        try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: temporary.message_id }); } catch {}
+      }
+      return previousId;
+    } catch (error) {
+      console.warn("Stored admin panel could not be edited; replacing it:", error?.message || error);
+    }
+  }
+  if (!temporary?.message_id) throw new Error("Could not create the admin panel message");
+  await tg(env, "editMessageText", {
+    chat_id: chatId,
+    message_id: temporary.message_id,
+    text,
+    reply_markup: adminStyledKeyboard(keyboard),
+    disable_web_page_preview: true
+  });
+  await storage(env).put(key, String(temporary.message_id));
+  return temporary.message_id;
+}
+
 
 // PERSIAN_SCHEDULE_CALENDAR_V1
 const IRAN_TIMEZONE = "Asia/Tehran";
@@ -1487,13 +1521,12 @@ async function handleCallback(env, query) {
       return;
     }
     await answerCallback(env, query.id, "دسته‌بندی پنل");
-    await tg(env, "editMessageText", {
-      chat_id: query.message.chat.id,
-      message_id: query.message.message_id,
-      text: "⚙️ پنل مدیریت لینکدونی\\n\\n" + (panelGroupMatch[1] === "root" ? "یک بخش را انتخاب کن." : "ابزار موردنظر را انتخاب کن."),
-      reply_markup: panelKeyboard(panelGroupMatch[1], env.WEBAPP_URL),
-      disable_web_page_preview: true
-    });
+    await storage(env).put("admin_panel_message:" + id, String(query.message.message_id));
+    if (panelGroupMatch[1] === "root") {
+      await showAdminPanel(env, id, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
+    } else {
+      await editPanelMessage(env, query, "⚙️ پنل مدیریت لینکدونی\\n\\nابزار موردنظر را انتخاب کن.", panelKeyboard(panelGroupMatch[1], env.WEBAPP_URL));
+    }
     return;
   }
 
@@ -1632,7 +1665,8 @@ async function handleCallback(env, query) {
   if (data === "home_start") {
     if (isAdmin(id, env)) {
       await answerCallback(env, query.id, "صفحه اصلی مدیر");
-      await sendText(env, id, "⚙️ پنل مدیریت لینکدونی", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
+      await storage(env).put("admin_panel_message:" + id, String(query.message.message_id));
+      await showAdminPanel(env, id, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
     } else if (await isAllowed(env, id)) {
       await answerCallback(env, query.id, "صفحه اصلی");
       await sendText(env, id, "سلام! 🌟 پیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
@@ -2166,7 +2200,8 @@ async function handleCallback(env, query) {
 
   if (data === "panel") {
     await answerCallback(env, query.id, "پنل اصلی");
-    await editPanelMessage(env, query, "✨ مرکز فرماندهی لینکدونی\n\nاز این پنل برای کنترل مقصدها، کاربران، ظاهر دکمه‌ها و وضعیت ربات استفاده کن.\nبرای دیدن آموزش کامل، «راهنمای کامل ربات» را بزن.");
+    await storage(env).put("admin_panel_message:" + id, String(query.message.message_id));
+    await showAdminPanel(env, id, "⚙️ پنل مدیریت لینکدونی\\n\\nیک بخش را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
     return;
   }
 
@@ -2328,8 +2363,7 @@ async function handleMessage(env, message) {
   if (text.startsWith("/start") || text === "🚀 استارت") {
     if (admin) {
       if (message.chat?.type === "private") await setAdminMenuButton(env, chatId);
-      await sendText(env, chatId, "⚙️ سلام مدیر عزیز 👋\\nاز منوی پایین می‌توانی وارد سایت مدیریت شوی یا از استارت و راهنما استفاده کنی.", { reply_markup: adminBottomKeyboard(env.WEBAPP_URL) });
-      await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این بخش می‌تونی ربات رو مدیریت کنی.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
+      await showAdminPanel(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این پنل بخش موردنظر را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
     } else if (await isAllowed(env, userId)) {
       await sendText(env, chatId, "سلام! 🌟\\nپیام یا محتوای پیشنهادی‌ات را بفرست تا برای بررسی مدیران ارسال شود.", { reply_markup: mainMenuKeyboard() });
     } else {
@@ -2340,12 +2374,16 @@ async function handleMessage(env, message) {
 
   if (text.startsWith("/panel") && admin) {
     if (message.chat?.type === "private") await setAdminMenuButton(env, chatId);
-    await sendText(env, chatId, "⚙️ پنل مدیریت لینکدونی\n\nاز دکمه‌های زیر برای مدیریت ربات استفاده کن.", { reply_markup: panelKeyboard("root", env.WEBAPP_URL) });
+    await showAdminPanel(env, chatId, "⚙️ پنل مدیریت لینکدونی\\n\\nاز این پنل بخش موردنظر را انتخاب کن.", panelKeyboard("root", env.WEBAPP_URL));
     return;
   }
 
   if (text === "/help" || text.startsWith("/help@") || text === "📚 راهنما") {
-    await sendText(env, chatId, admin ? adminHelpText() : userHelpText(), { reply_markup: admin ? adminBottomKeyboard(env.WEBAPP_URL) : mainMenuKeyboard() });
+    if (admin) {
+      await showAdminPanel(env, chatId, adminHelpText(), { inline_keyboard: [[{ text: "↩️ بازگشت به پنل", callback_data: "panel" }]] });
+    } else {
+      await sendText(env, chatId, userHelpText(), { reply_markup: mainMenuKeyboard() });
+    }
     return;
   }
 
