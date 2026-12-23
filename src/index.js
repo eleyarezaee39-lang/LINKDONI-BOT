@@ -2424,10 +2424,87 @@ async function handleMessage(env, message) {
       if (batch.collecting) {
         if (text.startsWith("/")) { await sendText(env, chatId, "برای پایان دریافت پست‌ها از /batchdone استفاده کن."); return; }
         if (batch.items.length >= 20) { await sendText(env, chatId, "حداکثر ۲۰ پست در هر نوبت پذیرفته می‌شود. /batchdone را بفرست."); return; }
-        const source = { text: message.text || "", entities: message.entities || [], caption: message.caption || "", caption_entities: message.caption_entities || [] };
-        batch.items.push({ sourceChat: String(chatId), sourceMessage: message.message_id, linkSourceMessage: source });
-        await storage(env).put(batchKey, JSON.stringify(batch));
-        await sendText(env, chatId, "✅ پست " + batch.items.length + " به فهرست اضافه شد.");
+        const content = String(message.text || message.caption || "").trim();
+        if (!content) {
+          await sendText(env, chatId, "⚠️ برای هشتگ‌سازی هر پست، متن یا توضیح همراه رسانه لازم است. این پست به فهرست اضافه نشد.");
+          return;
+        }
+        const hashtagProgress = await sendText(env, chatId, "🤖 در حال ساخت هشتگ اختصاصی برای پست " + (batch.items.length + 1) + "...");
+        let hashtags;
+        try {
+          hashtags = await generateSEOHashtags(env, content);
+        } catch (hashtagError) {
+          console.error("Batch post hashtag generation failed:", hashtagError);
+          await tg(env, "editMessageText", {
+            chat_id: chatId,
+            message_id: hashtagProgress.message_id,
+            text: "⚠️ ساخت هشتگ این پست ناموفق بود؛ پست به فهرست اضافه نشد. دوباره ارسالش کن."
+          });
+          return;
+        }
+        let preview;
+        try {
+          preview = await tg(env, "copyMessage", {
+            chat_id: chatId,
+            from_chat_id: chatId,
+            message_id: message.message_id
+          });
+          const source = {
+            text: message.text || "",
+            entities: message.entities || [],
+            caption: message.caption || "",
+            caption_entities: message.caption_entities || []
+          };
+          if (message.text) {
+            const prepared = appendSEOHashtagsWithEntities(message.text, message.entities || [], hashtags, 4096);
+            source.text = prepared.text;
+            source.entities = prepared.entities;
+            await tg(env, "editMessageText", {
+              chat_id: chatId,
+              message_id: preview.message_id,
+              text: prepared.text,
+              entities: prepared.entities,
+              disable_web_page_preview: true
+            });
+          } else {
+            const prepared = appendSEOHashtagsWithEntities(message.caption, message.caption_entities || [], hashtags, 1024);
+            source.caption = prepared.text;
+            source.caption_entities = prepared.entities;
+            await tg(env, "editMessageCaption", {
+              chat_id: chatId,
+              message_id: preview.message_id,
+              caption: prepared.text,
+              caption_entities: prepared.entities
+            });
+          }
+          batch.items.push({
+            sourceChat: String(chatId),
+            sourceMessage: preview.message_id,
+            linkSourceMessage: source,
+            hashtags,
+            hashtagsReady: true
+          });
+          await storage(env).put(batchKey, JSON.stringify(batch));
+          try {
+            await tg(env, "editMessageText", {
+              chat_id: chatId,
+              message_id: hashtagProgress.message_id,
+              text: "✅ پست " + batch.items.length + " همراه با ۵ هشتگ اختصاصی آماده شد."
+            });
+          } catch {}
+        } catch (previewError) {
+          console.error("Batch post preview preparation failed:", previewError);
+          if (preview?.message_id) {
+            try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: preview.message_id }); } catch {}
+          }
+          try {
+            await tg(env, "editMessageText", {
+              chat_id: chatId,
+              message_id: hashtagProgress.message_id,
+              text: "⚠️ آماده‌سازی پیش‌نمایش پست ناموفق بود؛ این پست به فهرست اضافه نشد."
+            });
+          } catch {}
+        }
         return;
       }
     }
